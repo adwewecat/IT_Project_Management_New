@@ -31,6 +31,8 @@ import {
   Zap,
   Mail,
   BarChart3,
+  BookOpen,
+  ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { dashboardService, PendingSummaryResponse } from '../../services/dashboardService';
@@ -305,6 +307,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               </div>
             </NavLink>
+          </li>
+        )}
+
+        {/* 5. Tài liệu tổng hợp (Mở cổng tài liệu http://27.74.242.139:8000, phân quyền tai_lieu_tong_hop) */}
+        {hasNewScreenAccess(user, 'tai_lieu_tong_hop') && (
+          <li>
+            <a
+              href="http://27.74.242.139:8000"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="sidebar-interactive-item"
+              style={getLinkStyle(false)}
+              title="Mở trang Tài liệu tổng hợp trong tab mới (http://27.74.242.139:8000)"
+            >
+              <BookOpen size={18} style={{ color: '#0284C7' }} />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, minWidth: 0, gap: '6px' }}>
+                <span>Tài liệu tổng hợp</span>
+                <ExternalLink size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+              </div>
+            </a>
           </li>
         )}
 

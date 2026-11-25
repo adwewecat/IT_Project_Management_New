@@ -147,6 +147,8 @@ BASE_PERMISSION_DEFINITIONS = [
     {"chucnang": "gpms_report", "module": "Màn Hình & Phân Hệ Mới", "action": "Quyền Sử Dụng Báo Cáo GPMS (Phân Tích & Thống Kê Ticket)"},
     {"chucnang": "view_gpms_report", "module": "Màn Hình & Phân Hệ Mới", "action": "Xem Báo Cáo & Biểu Đồ Phân Tích GPMS"},
     {"chucnang": "update_gpms_report", "module": "Màn Hình & Phân Hệ Mới", "action": "Tải File Excel & Cấu Hình Vùng Miền Báo Cáo GPMS"},
+    {"chucnang": "tai_lieu_tong_hop", "module": "Màn Hình & Phân Hệ Mới", "action": "Quyền Truy Cập Menu Tài Liệu Tổng Hợp"},
+    {"chucnang": "view_tai_lieu_tong_hop", "module": "Màn Hình & Phân Hệ Mới", "action": "Xem Liên Kết Tài Liệu Tổng Hợp"},
 ]
 
 

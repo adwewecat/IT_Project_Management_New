@@ -85,6 +85,8 @@ const BASE_LABELS: Record<string, { label: string; module: string }> = {
   agent_multitask_2: { label: 'Quyền Quản Lý & Hỗ Trợ Từ Xa Agent Multitask 2', module: 'Màn Hình & Phân Hệ Mới' },
   // Màn Hình & Phân Hệ Mới: Báo Cáo GPMS
   gpms_report: { label: 'Báo Cáo GPMS (Phân Tích & Thống Kê Ticket)', module: 'Màn Hình & Phân Hệ Mới' },
+  // Màn Hình & Phân Hệ Mới: Tài Liệu Tổng Hợp
+  tai_lieu_tong_hop: { label: 'Tài Liệu Tổng Hợp (http://27.74.242.139:8000)', module: 'Màn Hình & Phân Hệ Mới' },
 };
 
 const PRESET_MODULE_OPTIONS = [

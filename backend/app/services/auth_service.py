@@ -42,6 +42,8 @@ ALL_PERMISSIONS = [
     "agent_multitask_2", "view_agent_multitask_2", "update_agent_multitask_2",
     # Báo Cáo GPMS permissions (Rule 10)
     "gpms_report", "view_gpms_report", "update_gpms_report",
+    # Tài Liệu Tổng Hợp permissions (Rule 10)
+    "tai_lieu_tong_hop", "view_tai_lieu_tong_hop",
 ]
 
 ROLE_MAP = {
