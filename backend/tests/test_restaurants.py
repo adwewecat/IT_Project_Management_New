@@ -639,5 +639,48 @@ def test_restaurant_audit_logs_and_security():
         db.close()
 
 
+def test_search_phone_number_does_not_slice_substrings():
+    """
+    Kiểm tra tìm kiếm nhanh KHÔNG cắt chuỗi con ở giữa cột sdt_nh:
+    - Tìm '5173' không được khớp nhầm các nhà hàng chỉ có '025173...' trong sdt_nh.
+    - Tìm đúng nguyên số điện thoại đầy đủ '02517301239' (hoặc có khoảng trắng '0251 730 1239') phải trả về đúng nhà hàng.
+    """
+    token = get_admin_token()
+
+    # 1. Tìm '5173' -> không được trả về nhà hàng có SĐT '025173...' nếu không chứa '5173' ở các trường khác
+    res_5173 = client.get(
+        "/api/v1/restaurants?search=5173&page_size=100",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    assert res_5173.status_code == 200
+    items_5173 = res_5173.json()["items"]
+    assert not any(r.get("sdt_nh") == "02517301239" for r in items_5173)
+
+    # 2. Tìm cả đoạn cắt giữa 8 chữ số '51730123' cũng không được khớp cắt giữa SĐT
+    res_mid = client.get(
+        "/api/v1/restaurants?search=51730123&page_size=50",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    assert res_mid.status_code == 200
+    assert not any(r.get("sdt_nh") == "02517301239" for r in res_mid.json()["items"])
+
+    # 3. Tìm nguyên số điện thoại đầy đủ '02517301239' -> phải tìm thấy
+    res_full = client.get(
+        "/api/v1/restaurants?search=02517301239&page_size=50",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    assert res_full.status_code == 200
+    assert any(r.get("sdt_nh") == "02517301239" for r in res_full.json()["items"])
+
+    # 4. Tìm số điện thoại có khoảng trắng '0251 730 1239' -> vẫn tìm thấy
+    res_spaced = client.get(
+        "/api/v1/restaurants?search=0251%20730%201239&page_size=50",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    assert res_spaced.status_code == 200
+    assert any(r.get("sdt_nh") == "02517301239" for r in res_spaced.json()["items"])
+
+
+
 
 

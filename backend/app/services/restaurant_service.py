@@ -1,5 +1,6 @@
 import io
 import random
+import re
 import string
 from datetime import datetime
 from typing import Optional, List, Dict, Any, Tuple
@@ -207,6 +208,34 @@ def apply_restaurant_search_filter(query, search_text: Optional[str]):
         return query
 
     u_term = literal(f"%{raw_term}%", type_=Unicode)
+
+    # Tìm kiếm Số Điện Thoại (sdt_nh): KHÔNG cắt chuỗi con ở giữa số (tránh nhập SAP/RK7 VD: '5173' bị khớp nhầm vào '02517301239').
+    # Chỉ khớp nguyên vẹn cả số điện thoại (hoặc trọn vẹn 1 số đầy đủ >= 8 chữ số khi ô SĐT chứa nhiều số phân cách bằng /, ;, ,).
+    trimmed_sdt = func.ltrim(func.rtrim(Restaurant.sdt_nh))
+    phone_digits = "".join(ch for ch in raw_term if ch.isdigit())
+    stripped_phone_input = re.sub(r"[\s.\-()+]+", "", raw_term)
+    is_full_phone_query = len(phone_digits) >= 8 and stripped_phone_input == phone_digits
+
+    if is_full_phone_query:
+        clean_sdt = func.replace(
+            func.replace(func.replace(trimmed_sdt, " ", ""), "-", ""), ".", ""
+        )
+        sdt_condition = or_(
+            trimmed_sdt == raw_term,
+            clean_sdt == phone_digits,
+            clean_sdt.like(f"{phone_digits}/%"),
+            clean_sdt.like(f"%/{phone_digits}"),
+            clean_sdt.like(f"%/{phone_digits}/%"),
+            clean_sdt.like(f"{phone_digits},%"),
+            clean_sdt.like(f"%,{phone_digits}"),
+            clean_sdt.like(f"%,{phone_digits},%"),
+            clean_sdt.like(f"{phone_digits};%"),
+            clean_sdt.like(f"%;{phone_digits}"),
+            clean_sdt.like(f"%;{phone_digits};%"),
+        )
+    else:
+        sdt_condition = trimmed_sdt == raw_term
+
     return query.where(
         or_(
             Restaurant.res.collate("Latin1_General_CI_AI").like(u_term),
@@ -217,7 +246,7 @@ def apply_restaurant_search_filter(query, search_text: Optional[str]):
             Restaurant.address.collate("Latin1_General_CI_AI").like(u_term),
             Restaurant.region.collate("Latin1_General_CI_AI").like(u_term),
             Restaurant.brand.collate("Latin1_General_CI_AI").like(u_term),
-            Restaurant.sdt_nh.collate("Latin1_General_CI_AI").like(u_term),
+            sdt_condition,
             Restaurant.email.collate("Latin1_General_CI_AI").like(u_term),
             Restaurant.ip.like(f"%{raw_term}%"),
             Restaurant.ip_wan.like(f"%{raw_term}%"),
