@@ -57,4 +57,18 @@ export const appNotificationService = {
     );
     return response.data;
   },
+
+  // Upload hình ảnh dán / đính kèm cho thông báo lưu ý
+  async uploadFiles(files: File[]): Promise<string[]> {
+    const formData = new FormData();
+    files.forEach((file) => formData.append('files', file));
+    const response = await apiClient.post<{ urls: string[] }>(
+      '/app-notifications/upload',
+      formData,
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }
+    );
+    return response.data?.urls || [];
+  },
 };

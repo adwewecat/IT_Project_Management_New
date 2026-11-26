@@ -1,5 +1,8 @@
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import os
+import re
+import uuid
+from typing import Optional, List, Dict, Any
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -15,6 +18,11 @@ from app.services import app_notification_service
 from app.services.log_service import LogService
 
 router = APIRouter(prefix="/app-notifications", tags=["Thông Báo & Lưu Ý Quyền App"])
+
+UPLOAD_NOTIF_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "../../../uploads/app_notifications")
+)
+os.makedirs(UPLOAD_NOTIF_DIR, exist_ok=True)
 
 
 def check_is_app_or_dung_or_superadmin(user: UserInfo) -> bool:
@@ -84,13 +92,46 @@ def list_notifications(
     )
 
 
+@router.post("/upload")
+async def upload_notification_files(
+    files: List[UploadFile] = File(...),
+    current_user: UserInfo = Depends(require_dung_or_superadmin),
+):
+    """Upload hình ảnh minh họa / tệp đính kèm cho Thông Báo & Lưu Ý Team App."""
+    uploaded_files: List[Dict[str, Any]] = []
+    for file in files:
+        original_name = file.filename or "image.png"
+        ext = os.path.splitext(original_name)[1].lower()
+        unique_name = f"{uuid.uuid4().hex[:10]}_{original_name}"
+        safe_name = re.sub(r"[^\w\.-]", "_", unique_name)
+        target_path = os.path.join(UPLOAD_NOTIF_DIR, safe_name)
+        content = await file.read()
+        with open(target_path, "wb") as f:
+            f.write(content)
+
+        file_url = f"/uploads/app_notifications/{safe_name}"
+        is_image = ext in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg")
+        uploaded_files.append({
+            "url": file_url,
+            "name": original_name,
+            "size": len(content),
+            "is_image": is_image,
+            "ext": ext,
+        })
+
+    return {
+        "urls": [f["url"] for f in uploaded_files],
+        "files": uploaded_files,
+    }
+
+
 @router.post("", response_model=AppNotificationItem, status_code=status.HTTP_201_CREATED)
 def create_notification(
     payload: AppNotificationCreate,
     db: Session = Depends(get_db),
     current_user: UserInfo = Depends(require_dung_or_superadmin),
 ):
-    """Tạo thông báo lưu ý mới (chỉ dung.nguyenanh hoặc Super Admin)."""
+    """Tạo thông báo lưu ý mới (chỉ dung.nguyenanh hoặc Quản trị viên)."""
     res = app_notification_service.create_notification(
         db=db,
         payload=payload,
@@ -101,7 +142,7 @@ def create_notification(
         nhom_quyen="APP",
         man_hinh="THONG_BAO_LUU_Y",
         hanh_dong="INSERT",
-        mo_ta=f'Tạo thông báo lưu ý mới: "{payload.title}"',
+        mo_ta=f'Tạo thông báo lưu ý mới: "{payload.tieu_de}"',
         current_user=current_user
     )
     return res

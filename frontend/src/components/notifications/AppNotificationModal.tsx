@@ -11,7 +11,6 @@ import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { AppNotificationItem } from '../../types/appNotification';
 import { appNotificationService } from '../../services/appNotificationService';
-import { personalTaskService } from '../../services/personalTaskService';
 
 interface AppNotificationModalProps {
   isOpen: boolean;
@@ -152,7 +151,7 @@ export const AppNotificationModal: React.FC<AppNotificationModalProps> = ({
 
       const allUploadFiles = [...pastedImages, ...selectedFiles];
       if (allUploadFiles.length > 0) {
-        const uploadedUrls = await personalTaskService.uploadFiles(allUploadFiles);
+        const uploadedUrls = await appNotificationService.uploadFiles(allUploadFiles);
         imagePaths.push(...uploadedUrls);
       }
 
@@ -175,7 +174,14 @@ export const AppNotificationModal: React.FC<AppNotificationModalProps> = ({
       onClose();
     } catch (err: any) {
       console.error('Lỗi khi lưu thông báo:', err);
-      setErrorMsg(err?.response?.data?.detail || 'Không thể lưu thông báo. Vui lòng thử lại!');
+      const rawDetail = err?.response?.data?.detail;
+      const readableError =
+        typeof rawDetail === 'string' && rawDetail.trim()
+          ? rawDetail
+          : Array.isArray(rawDetail)
+          ? rawDetail.map((d: any) => d?.msg || String(d)).join('; ')
+          : err?.message || 'Không thể lưu thông báo. Vui lòng thử lại!';
+      setErrorMsg(readableError);
     } finally {
       setSubmitting(false);
     }
