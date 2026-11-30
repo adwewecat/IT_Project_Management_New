@@ -155,16 +155,30 @@ def test_schedule_t2_t6_max_two_and_fixed_evening_policy():
                 TchScheduleDayUpsert(
                     duty_date=monday,
                     morning_emp_codes=["E2332", "E2343"],
+                    evening_emp_codes=[],
                     note="Ca tuần đầu tháng",
-                )
+                ),
+                TchScheduleDayUpsert(
+                    duty_date=date(2026, 12, 1),
+                    morning_emp_codes=["E2332"],
+                    evening_emp_codes=["N0569", "1068182"],
+                    note="Thứ Ba có cấu hình riêng Ca Tối",
+                ),
             ],
             updated_by="admin",
         )
         assert len(saved) == 5
         assert saved[0].morning_emp_codes == ["E2332", "E2343"]
+        assert saved[0].evening_emp_codes == []
+        assert saved[0].evening_policy_text == EVENING_POLICY_TEXT
         assert "Ngô Nhựt Duy - E2332" in saved[0].morning_staff_text
         assert "Phạm Trần Mạnh Hùng - E2343" in saved[0].morning_staff_text
-        assert saved[0].evening_policy_text == EVENING_POLICY_TEXT
+
+        # Ngày đã cấu hình riêng Ca Tối -> không hiển thị 'Theo lịch trực chính hotline'
+        assert saved[1].evening_emp_codes == ["N0569", "1068182"]
+        assert "Nguyễn Vũ Minh Thức - N0569" in saved[1].evening_policy_text
+        assert "Tô Thị Quyên - 1068182" in saved[1].evening_policy_text
+        assert EVENING_POLICY_TEXT not in saved[1].evening_policy_text
 
         with pytest.raises(ValueError):
             upsert_schedules(
@@ -173,6 +187,19 @@ def test_schedule_t2_t6_max_two_and_fixed_evening_policy():
                     TchScheduleDayUpsert(
                         duty_date=monday,
                         morning_emp_codes=["E2332", "E2343", "N0569"],
+                    )
+                ],
+                updated_by="admin",
+            )
+
+        with pytest.raises(ValueError):
+            upsert_schedules(
+                db,
+                [
+                    TchScheduleDayUpsert(
+                        duty_date=monday,
+                        morning_emp_codes=["E2332"],
+                        evening_emp_codes=["N0569", "1068182", "1051640"],
                     )
                 ],
                 updated_by="admin",
@@ -254,6 +281,30 @@ def test_dispatch_skips_when_empty_or_weekend_and_sends_formatted_email():
         )
         assert res_dup.status == "SKIPPED"
         assert len(sent_calls) == 1
+
+        # 5. Ngày có cấu hình riêng Ca Tối -> Email hiển thị nhân sự Ca Tối, không điền "Theo lịch trực chính hotline"
+        tuesday = date(2026, 12, 1)
+        upsert_schedules(
+            db,
+            [
+                TchScheduleDayUpsert(
+                    duty_date=tuesday,
+                    morning_emp_codes=["E2343"],
+                    evening_emp_codes=["N0569", "1085262"],
+                )
+            ],
+            updated_by="admin",
+        )
+        res_custom_evening = run_daily_tch_cancel_bill_dispatch(
+            db,
+            target_date=tuesday,
+            triggered_by="Hệ thống (Auto)",
+            send_fn=_fake_send,
+        )
+        assert res_custom_evening.status == "SENT"
+        assert len(sent_calls) == 2
+        assert "Nhân viên : Nguyễn Vũ Minh Thức - N0569; Lê Hoàng Lực - 1085262" in sent_calls[1]["plain_body"]
+        assert EVENING_POLICY_TEXT not in sent_calls[1]["plain_body"]
     finally:
         db.close()
 

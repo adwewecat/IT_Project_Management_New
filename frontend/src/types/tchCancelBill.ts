@@ -30,6 +30,8 @@ export interface TchScheduleDay {
   morning_emp_codes: string[];
   morning_staff_details: TchMember[];
   morning_staff_text: string;
+  evening_emp_codes: string[];
+  evening_staff_details: TchMember[];
   evening_policy_text: string;
   note?: string | null;
   updated_by?: string | null;
@@ -39,6 +41,7 @@ export interface TchScheduleDay {
 export interface TchScheduleDayUpsert {
   duty_date: string;
   morning_emp_codes: string[];
+  evening_emp_codes: string[];
   note?: string | null;
 }
 

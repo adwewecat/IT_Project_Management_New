@@ -191,10 +191,18 @@ def update_member(
     if payload.emp_code is not None and mem.emp_code != old_code:
         all_scheds = db.query(TchCancelBillSchedule).all()
         for sched in all_scheds:
-            codes = _parse_emp_codes_json(sched.morning_staff_json)
-            if old_code in codes:
-                updated_codes = [mem.emp_code if c == old_code else c for c in codes]
-                sched.morning_staff_json = json.dumps(updated_codes, ensure_ascii=False)
+            m_codes = _parse_emp_codes_json(sched.morning_staff_json)
+            if old_code in m_codes:
+                sched.morning_staff_json = json.dumps(
+                    [mem.emp_code if c == old_code else c for c in m_codes],
+                    ensure_ascii=False,
+                )
+            e_codes = _parse_emp_codes_json(sched.evening_staff_json)
+            if old_code in e_codes:
+                sched.evening_staff_json = json.dumps(
+                    [mem.emp_code if c == old_code else c for c in e_codes],
+                    ensure_ascii=False,
+                )
 
     db.commit()
     db.refresh(mem)
@@ -259,9 +267,17 @@ def get_week_schedules(
         cur_date = monday + timedelta(days=offset)
         dow = cur_date.isoweekday()
         row = row_map.get(cur_date)
-        codes = _parse_emp_codes_json(row.morning_staff_json) if row else []
-        details = [member_by_code[c] for c in codes if c in member_by_code]
-        staff_text = format_morning_staff_text(details, codes)
+        morning_codes = _parse_emp_codes_json(row.morning_staff_json) if row else []
+        morning_details = [member_by_code[c] for c in morning_codes if c in member_by_code]
+        staff_text = format_morning_staff_text(morning_details, morning_codes)
+
+        evening_codes = _parse_emp_codes_json(row.evening_staff_json) if row else []
+        evening_details = [member_by_code[c] for c in evening_codes if c in member_by_code]
+        evening_display = (
+            format_morning_staff_text(evening_details, evening_codes)
+            if evening_codes
+            else EVENING_POLICY_TEXT
+        )
 
         result.append(
             TchScheduleDayOut(
@@ -269,10 +285,12 @@ def get_week_schedules(
                 duty_date=cur_date,
                 weekday_label=WEEKDAY_NAMES_VI.get(dow, ""),
                 is_weekend=(dow >= 6),
-                morning_emp_codes=codes,
-                morning_staff_details=details,
+                morning_emp_codes=morning_codes,
+                morning_staff_details=morning_details,
                 morning_staff_text=staff_text,
-                evening_policy_text=EVENING_POLICY_TEXT,
+                evening_emp_codes=evening_codes,
+                evening_staff_details=evening_details,
+                evening_policy_text=evening_display,
                 note=row.note if row else None,
                 updated_by=row.updated_by if row else None,
                 updated_at=row.updated_at if row else None,
@@ -281,41 +299,57 @@ def get_week_schedules(
     return result
 
 
+def _clean_and_validate_shift_codes(
+    raw_codes: Optional[List[str]],
+    duty_date: date,
+    shift_label: str,
+) -> List[str]:
+    """Loại bỏ mã trùng và kiểm tra chặt giới hạn tối đa 2 nhân sự cho mỗi ca."""
+    cleaned: List[str] = []
+    for raw_c in raw_codes or []:
+        c = str(raw_c or "").strip()
+        if c and c not in cleaned:
+            cleaned.append(c)
+
+    if len(cleaned) > MAX_MORNING_STAFF:
+        date_label = duty_date.strftime("%d-%m-%Y")
+        raise ValueError(
+            f"Ngày {date_label}: {shift_label} chỉ được chọn tối đa {MAX_MORNING_STAFF} nhân sự."
+        )
+    return cleaned
+
+
 def upsert_schedules(
     db: Session,
     days: List[TchScheduleDayUpsert],
     updated_by: str = "Admin",
 ) -> List[TchScheduleDayOut]:
-    """Lưu cấu hình lịch phân ca T2-T6 (kiểm tra chặt tối đa 2 nhân sự Ca Sáng/ngày)."""
+    """Lưu cấu hình lịch phân ca T2-T6 (Ca Sáng & Ca Tối tối đa 2 nhân sự/ngày; Ca Tối trống -> mặc định Theo lịch trực chính hotline)."""
     ensure_tch_seeded_data(db)
     if not days:
         return []
 
     now_ts = datetime.now()
     for day_in in days:
-        # Loại trùng và giới hạn tối đa 2 nhân sự Ca Sáng
-        cleaned_codes: List[str] = []
-        for raw_c in day_in.morning_emp_codes or []:
-            c = str(raw_c or "").strip()
-            if c and c not in cleaned_codes:
-                cleaned_codes.append(c)
-
-        if len(cleaned_codes) > MAX_MORNING_STAFF:
-            date_label = day_in.duty_date.strftime("%d-%m-%Y")
-            raise ValueError(
-                f"Ngày {date_label}: Ca Sáng chỉ được chọn tối đa {MAX_MORNING_STAFF} nhân sự."
-            )
+        cleaned_morning = _clean_and_validate_shift_codes(
+            day_in.morning_emp_codes, day_in.duty_date, "Ca Sáng"
+        )
+        cleaned_evening = _clean_and_validate_shift_codes(
+            day_in.evening_emp_codes, day_in.duty_date, "Ca Tối"
+        )
 
         existing = (
             db.query(TchCancelBillSchedule)
             .filter(TchCancelBillSchedule.duty_date == day_in.duty_date)
             .first()
         )
-        encoded_json = json.dumps(cleaned_codes, ensure_ascii=False)
+        encoded_morning = json.dumps(cleaned_morning, ensure_ascii=False)
+        encoded_evening = json.dumps(cleaned_evening, ensure_ascii=False) if cleaned_evening else None
         clean_note = (day_in.note or "").strip() or None
 
         if existing:
-            existing.morning_staff_json = encoded_json
+            existing.morning_staff_json = encoded_morning
+            existing.evening_staff_json = encoded_evening
             existing.note = clean_note
             existing.updated_by = updated_by
             existing.updated_at = now_ts
@@ -323,7 +357,8 @@ def upsert_schedules(
             db.add(
                 TchCancelBillSchedule(
                     duty_date=day_in.duty_date,
-                    morning_staff_json=encoded_json,
+                    morning_staff_json=encoded_morning,
+                    evening_staff_json=encoded_evening,
                     note=clean_note,
                     updated_by=updated_by,
                     updated_at=now_ts,
@@ -335,10 +370,10 @@ def upsert_schedules(
     return get_week_schedules(db, start_date=anchor)
 
 
-def _resolve_day_morning_staff(
+def _resolve_day_shifts(
     db: Session, target_date: date
-) -> Tuple[List[TchMemberOut], List[str], str]:
-    """Trả về (staff_details, raw_codes, formatted_text) của ngày target_date."""
+) -> Tuple[List[str], str, List[str], str]:
+    """Trả về (morning_codes, morning_text, evening_codes, evening_display_text) của ngày target_date."""
     members = list_members(db, active_only=False)
     member_by_code: Dict[str, TchMemberOut] = {
         m.emp_code: TchMemberOut.model_validate(m) for m in members
@@ -348,38 +383,53 @@ def _resolve_day_morning_staff(
         .filter(TchCancelBillSchedule.duty_date == target_date)
         .first()
     )
-    codes = _parse_emp_codes_json(sched.morning_staff_json) if sched else []
-    details = [member_by_code[c] for c in codes if c in member_by_code]
-    staff_text = format_morning_staff_text(details, codes)
-    return details, codes, staff_text
+    m_codes = _parse_emp_codes_json(sched.morning_staff_json) if sched else []
+    m_details = [member_by_code[c] for c in m_codes if c in member_by_code]
+    m_text = format_morning_staff_text(m_details, m_codes)
+
+    e_codes = _parse_emp_codes_json(sched.evening_staff_json) if sched else []
+    e_details = [member_by_code[c] for c in e_codes if c in member_by_code]
+    e_display = (
+        format_morning_staff_text(e_details, e_codes)
+        if e_codes
+        else EVENING_POLICY_TEXT
+    )
+    return m_codes, m_text, e_codes, e_display
 
 
 def build_tch_cancel_bill_email(
     duty_date: date,
     staff_text: str,
+    evening_text: str = EVENING_POLICY_TEXT,
+    has_evening_staff: bool = False,
 ) -> Tuple[str, str, str]:
     """
     Tạo tiêu đề, nội dung plain-text và nội dung HTML cho email thông báo Lịch Hủy Bill TCH.
     Định dạng rõ ràng:
       - Ca Sáng: Nhân viên : <Họ Tên - Mã NV>
-      - Ca Tối : Theo lịch trực chính hotline
+      - Ca Tối : Nếu có cấu hình -> Nhân viên : <Họ Tên - Mã NV>; nếu chưa cấu hình -> Theo lịch trực chính hotline
     """
     date_str = duty_date.strftime("%d-%m-%Y")
     weekday_label = WEEKDAY_NAMES_VI.get(duty_date.isoweekday(), "")
     subject = f"[Lịch Hủy Bill TCH] Nhân sự hủy bill ngày {date_str}"
 
+    morning_line_value = f"Nhân viên : {staff_text}" if staff_text else "(Chưa phân công)"
+    evening_line_value = (
+        f"Nhân viên : {evening_text}" if has_evening_staff else (evening_text or EVENING_POLICY_TEXT)
+    )
+
     plain_body = (
         f"Nhân sự hủy bill TCH ngày {date_str} ({weekday_label}):\n"
-        f"- Ca Sáng: Nhân viên : {staff_text}\n"
-        f"- Ca Tối: {EVENING_POLICY_TEXT}\n\n"
+        f"- Ca Sáng: {morning_line_value}\n"
+        f"- Ca Tối: {evening_line_value}\n\n"
         "Email được gửi tự động từ Hệ Thống Quản Lý Dự Án & Vận Hành IT Golden Gate."
     )
 
-    safe_staff = (
-        staff_text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    safe_morning = (
+        morning_line_value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     )
     safe_evening = (
-        EVENING_POLICY_TEXT.replace("&", "&amp;")
+        evening_line_value.replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
     )
@@ -405,14 +455,14 @@ def build_tch_cancel_bill_email(
                 Ca Sáng
               </td>
               <td style="padding: 10px 12px; border: 1px solid #E5E7EB; font-weight: 600; color: #111827;">
-                Nhân viên : {safe_staff}
+                {safe_morning}
               </td>
             </tr>
             <tr>
               <td style="padding: 10px 12px; border: 1px solid #E5E7EB; background: #F8FAFC; font-weight: 700; color: #334155;">
                 Ca Tối
               </td>
-              <td style="padding: 10px 12px; border: 1px solid #E5E7EB; color: #475569;">
+              <td style="padding: 10px 12px; border: 1px solid #E5E7EB; font-weight: {'600' if has_evening_staff else '500'}; color: {'#111827' if has_evening_staff else '#475569'};">
                 {safe_evening}
               </td>
             </tr>
@@ -433,19 +483,24 @@ def preview_tch_email(db: Session, target_date: Optional[date] = None) -> TchEma
     eff_date = target_date or date.today()
     dow = eff_date.isoweekday()
     weekday_label = WEEKDAY_NAMES_VI.get(dow, "")
-    _, codes, staff_text = _resolve_day_morning_staff(db, eff_date)
+    m_codes, staff_text, e_codes, evening_display = _resolve_day_shifts(db, eff_date)
 
     will_send = True
     reason = "Sẵn sàng gửi email thông báo."
     if dow >= 6:
         will_send = False
         reason = "Thứ Bảy / Chủ Nhật không nằm trong lịch T2–T6 — hệ thống sẽ bỏ qua không gửi mail."
-    elif not codes:
+    elif not m_codes and not e_codes:
         will_send = False
-        reason = "Ngày này chưa điền nhân sự Ca Sáng — lúc 09:00 hệ thống sẽ tự động bỏ qua không gửi mail."
+        reason = "Ngày này chưa điền lịch nhân sự — lúc 09:00 hệ thống sẽ tự động bỏ qua không gửi mail."
 
     display_staff = staff_text or "(Chưa điền nhân sự Ca Sáng)"
-    subject, html_body, plain_body = build_tch_cancel_bill_email(eff_date, display_staff)
+    subject, html_body, plain_body = build_tch_cancel_bill_email(
+        eff_date,
+        display_staff,
+        evening_text=evening_display,
+        has_evening_staff=bool(e_codes),
+    )
     return TchEmailPreviewOut(
         duty_date=eff_date,
         weekday_label=weekday_label,
@@ -453,7 +508,7 @@ def preview_tch_email(db: Session, target_date: Optional[date] = None) -> TchEma
         reason=reason,
         subject=subject,
         morning_staff_text=staff_text,
-        evening_policy_text=EVENING_POLICY_TEXT,
+        evening_policy_text=evening_display,
         plain_body=plain_body,
         html_body=html_body,
     )
@@ -557,9 +612,9 @@ def run_daily_tch_cancel_bill_dispatch(
             message=msg,
         )
 
-    _, codes, staff_text = _resolve_day_morning_staff(db, eff_date)
-    if not codes:
-        msg = f"Ngày {date_label} chưa điền nhân sự Ca Sáng — Bỏ qua không gửi mail."
+    m_codes, staff_text, e_codes, evening_display = _resolve_day_shifts(db, eff_date)
+    if not m_codes and not e_codes:
+        msg = f"Ngày {date_label} chưa điền lịch nhân sự — Bỏ qua không gửi mail."
         skip_log = TchCancelBillLog(
             duty_date=eff_date,
             morning_staff_text="",
@@ -583,15 +638,20 @@ def run_daily_tch_cancel_bill_dispatch(
             log_id=skip_log.id,
         )
 
-    subject, html_body, plain_body = build_tch_cancel_bill_email(eff_date, staff_text)
+    subject, html_body, plain_body = build_tch_cancel_bill_email(
+        eff_date,
+        staff_text,
+        evening_text=evening_display,
+        has_evening_staff=bool(e_codes),
+    )
     actual_sender = send_fn or _default_send_smtp_email
 
     try:
         actual_sender(subject, html_body, plain_body, recipients)
         log_row = TchCancelBillLog(
             duty_date=eff_date,
-            morning_staff_text=staff_text,
-            evening_policy_text=EVENING_POLICY_TEXT,
+            morning_staff_text=staff_text or "(Chưa phân công Ca Sáng)",
+            evening_policy_text=evening_display,
             status="SENT",
             recipients=recipients_joined,
             triggered_by=triggered_by,
@@ -602,16 +662,17 @@ def run_daily_tch_cancel_bill_dispatch(
         db.commit()
         db.refresh(log_row)
         logger.info(
-            "[TCH_CANCEL_BILL] Đã gửi mail ngày %s (%s) tới %s",
+            "[TCH_CANCEL_BILL] Đã gửi mail ngày %s (Sáng: %s | Tối: %s) tới %s",
             date_label,
-            staff_text,
+            staff_text or "Trống",
+            evening_display,
             recipients_joined,
         )
         return TchDispatchResultOut(
             status="SENT",
             duty_date=eff_date,
             morning_staff_text=staff_text,
-            evening_policy_text=EVENING_POLICY_TEXT,
+            evening_policy_text=evening_display,
             recipients=recipients_joined,
             subject=subject,
             message=f"Đã gửi email thành công tới {recipients_joined}.",
@@ -621,8 +682,8 @@ def run_daily_tch_cancel_bill_dispatch(
         err_msg = str(exc)
         fail_row = TchCancelBillLog(
             duty_date=eff_date,
-            morning_staff_text=staff_text,
-            evening_policy_text=EVENING_POLICY_TEXT,
+            morning_staff_text=staff_text or "(Chưa phân công Ca Sáng)",
+            evening_policy_text=evening_display,
             status="FAILED",
             recipients=recipients_joined,
             triggered_by=triggered_by,
@@ -637,7 +698,7 @@ def run_daily_tch_cancel_bill_dispatch(
             status="FAILED",
             duty_date=eff_date,
             morning_staff_text=staff_text,
-            evening_policy_text=EVENING_POLICY_TEXT,
+            evening_policy_text=evening_display,
             recipients=recipients_joined,
             subject=subject,
             message=f"Lỗi gửi email: {err_msg}",
@@ -701,15 +762,22 @@ def list_history(
             )
         )
 
-    # Thêm các ngày đã điền lịch Ca Sáng nhưng chưa có bản ghi SENT (chờ 09:00 gửi)
+    # Thêm các ngày đã điền lịch Ca Sáng hoặc Ca Tối nhưng chưa có bản ghi SENT (chờ 09:00 gửi)
     for s in schedules:
         if s.duty_date in logged_sent_dates:
             continue
-        codes = _parse_emp_codes_json(s.morning_staff_json)
-        if not codes:
+        m_codes = _parse_emp_codes_json(s.morning_staff_json)
+        e_codes = _parse_emp_codes_json(s.evening_staff_json)
+        if not m_codes and not e_codes:
             continue
-        details = [member_by_code[c] for c in codes if c in member_by_code]
-        staff_text = format_morning_staff_text(details, codes)
+        m_details = [member_by_code[c] for c in m_codes if c in member_by_code]
+        staff_text = format_morning_staff_text(m_details, m_codes) or "(Chưa phân nhân sự)"
+        e_details = [member_by_code[c] for c in e_codes if c in member_by_code]
+        evening_display = (
+            format_morning_staff_text(e_details, e_codes)
+            if e_codes
+            else EVENING_POLICY_TEXT
+        )
         dow = s.duty_date.isoweekday()
         combined.append(
             TchHistoryItem(
@@ -718,7 +786,7 @@ def list_history(
                 duty_date=s.duty_date,
                 weekday_label=WEEKDAY_NAMES_VI.get(dow, ""),
                 morning_staff_text=staff_text,
-                evening_policy_text=EVENING_POLICY_TEXT,
+                evening_policy_text=evening_display,
                 status="SCHEDULED",
                 recipients=DEFAULT_TCH_RECIPIENTS,
                 triggered_by=s.updated_by,

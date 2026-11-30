@@ -46,12 +46,16 @@ class TchMemberOut(TchMemberBase):
 
 
 class TchScheduleDayUpsert(BaseModel):
-    """Cấu hình Ca Sáng Hủy Bill TCH cho một ngày cụ thể (tối đa 2 nhân sự)."""
+    """Cấu hình Ca Sáng & Ca Tối (tùy chọn) Hủy Bill TCH cho một ngày cụ thể (mỗi ca tối đa 2 nhân sự)."""
 
     duty_date: date
     morning_emp_codes: List[str] = Field(
         default_factory=list,
         description="Danh sách mã nhân sự Ca Sáng (tối đa 2 người)",
+    )
+    evening_emp_codes: List[str] = Field(
+        default_factory=list,
+        description="Danh sách mã nhân sự Ca Tối (tối đa 2 người; để trống -> Theo lịch trực chính hotline)",
     )
     note: Optional[str] = Field(default=None, max_length=500)
 
@@ -66,6 +70,8 @@ class TchScheduleDayOut(BaseModel):
     morning_emp_codes: List[str] = Field(default_factory=list)
     morning_staff_details: List[TchMemberOut] = Field(default_factory=list)
     morning_staff_text: str = ""
+    evening_emp_codes: List[str] = Field(default_factory=list)
+    evening_staff_details: List[TchMemberOut] = Field(default_factory=list)
     evening_policy_text: str = "Theo lịch trực chính hotline"
     note: Optional[str] = None
     updated_by: Optional[str] = None

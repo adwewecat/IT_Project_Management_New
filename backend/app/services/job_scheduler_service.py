@@ -325,7 +325,7 @@ DEFAULT_JOBS = [
         "job_name": "Lịch Hủy Bill TCH",
         "category": "report",
         "category_name": "Báo Cáo & Vận Hành",
-        "description": "Tự động gửi email thông báo nhân sự Hủy Bill TCH vào lúc 09:00 từ Thứ 2 đến Thứ 6 tới hcm.it.appsupport@ggg.com.vn (Ca Sáng theo lịch phân công tối đa 2 nhân sự; Ca Tối: Theo lịch trực chính hotline). Bỏ qua không gửi nếu ngày đó chưa điền lịch Ca Sáng.",
+        "description": "Tự động gửi email thông báo nhân sự Hủy Bill TCH vào lúc 09:00 từ Thứ 2 đến Thứ 6 tới hcm.it.appsupport@ggg.com.vn (Ca Sáng tối đa 2 nhân sự; Ca Tối theo cấu hình hoặc mặc định 'Theo lịch trực chính hotline'). Bỏ qua không gửi nếu ngày đó chưa điền lịch.",
         "source_reference": "tch_cancel_bill_service.py: run_daily_tch_cancel_bill_dispatch",
         "has_email_notification": True,
         "email_recipients": "hcm.it.appsupport@ggg.com.vn",

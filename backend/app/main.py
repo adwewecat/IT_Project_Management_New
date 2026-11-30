@@ -503,10 +503,16 @@ async def lifespan(app: FastAPI):
                             id INT IDENTITY(1,1) PRIMARY KEY,
                             duty_date DATE NOT NULL UNIQUE,
                             morning_staff_json NVARCHAR(MAX) NULL,
+                            evening_staff_json NVARCHAR(MAX) NULL,
                             note NVARCHAR(500) NULL,
                             updated_by NVARCHAR(100) NULL,
                             updated_at DATETIME NOT NULL DEFAULT GETDATE()
                         );
+                    END
+                    IF OBJECT_ID('dbo.TCH_CANCEL_BILL_SCHEDULES', 'U') IS NOT NULL
+                       AND COL_LENGTH('dbo.TCH_CANCEL_BILL_SCHEDULES', 'evening_staff_json') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.TCH_CANCEL_BILL_SCHEDULES ADD evening_staff_json NVARCHAR(MAX) NULL;
                     END
                     IF OBJECT_ID('dbo.TCH_CANCEL_BILL_LOGS', 'U') IS NULL
                     BEGIN

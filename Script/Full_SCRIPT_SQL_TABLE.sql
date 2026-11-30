@@ -2174,6 +2174,7 @@ BEGIN
         [id] [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
         [duty_date] [date] NOT NULL UNIQUE,
         [morning_staff_json] [nvarchar](max) NULL,
+        [evening_staff_json] [nvarchar](max) NULL,
         [note] [nvarchar](500) NULL,
         [updated_by] [nvarchar](100) NULL,
         [updated_at] [datetime] NOT NULL DEFAULT GETDATE()

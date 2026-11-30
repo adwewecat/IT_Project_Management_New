@@ -33,6 +33,7 @@ class TchCancelBillSchedule(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     duty_date = Column(Date, unique=True, nullable=False, index=True)
     morning_staff_json = Column(UnicodeText, nullable=True)  # JSON mảng mã nhân viên Ca Sáng (tối đa 2)
+    evening_staff_json = Column(UnicodeText, nullable=True)  # JSON mảng mã nhân viên Ca Tối (nếu trống -> Theo lịch trực chính hotline)
     note = Column(Unicode(500), nullable=True)
     updated_by = Column(Unicode(100), nullable=True)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now, nullable=False)
