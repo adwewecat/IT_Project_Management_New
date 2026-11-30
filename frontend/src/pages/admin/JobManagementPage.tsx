@@ -35,6 +35,7 @@ import {
 import { unassigned3cxService } from '../../services/unassigned3cxService';
 import { UnassignedTicketItem } from '../../types/unassigned3cx';
 import { Hotline3cxDutyModal } from '../../components/admin/Hotline3cxDutyModal';
+import { TchCancelBillModal } from '../../components/admin/TchCancelBillModal';
 import { mailMemoService, MailMemoStatusResponse, LocalAgentStatus } from '../../services/mailMemoService';
 import {
   mongoMosquittoService,
@@ -1584,6 +1585,9 @@ ${selectedErrorDetail.error_details || 'Không có chi tiết stack trace'}
   // ══ 3CX HOTLINE DUTY STATE & HANDLERS ════════════════════════════
   const [showHotline3cxModal, setShowHotline3cxModal] = useState<boolean>(false);
 
+  // ══ TCH CANCEL BILL MODAL STATE ══════════════════════════════════
+  const [showTchCancelBillModal, setShowTchCancelBillModal] = useState<boolean>(false);
+
   // Mail Memo Modal & Actions
   const [showMailMemoModal, setShowMailMemoModal] = useState<boolean>(false);
   const [mailMemoStatus, setMailMemoStatus] = useState<MailMemoStatusResponse | null>(null);
@@ -3126,6 +3130,33 @@ ${selectedErrorDetail.error_details || 'Không có chi tiết stack trace'}
                       >
                         <Calendar size={13} color="#2563eb" />
                         <span>Lịch Trực & Cấu Hình 3CX</span>
+                      </button>
+                    )}
+
+                    {/* Lịch Hủy Bill TCH */}
+                    {job.job_id === 'job_tch_cancel_bill_schedule' && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTchCancelBillModal(true)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '6px 12px',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          borderRadius: '6px',
+                          border: '1px solid #d97706',
+                          backgroundColor: '#fffbeb',
+                          color: '#b45309',
+                          cursor: 'pointer',
+                          boxShadow: '0 1px 2px rgba(217, 119, 6, 0.15)',
+                          transition: 'all 0.15s ease'
+                        }}
+                        title="Mở lịch phân ca Hủy Bill TCH (T2-T6), tra cứu lịch sử xuất Excel và danh sách nhân sự"
+                      >
+                        <Calendar size={13} color="#d97706" />
+                        <span>Lịch Hủy Bill TCH &amp; Nhân Sự</span>
                       </button>
                     )}
 
@@ -9004,6 +9035,20 @@ ${selectedErrorDetail.error_details || 'Không có chi tiết stack trace'}
           isOpen={showHotline3cxModal}
           onClose={() => setShowHotline3cxModal(false)}
           onSyncTriggered={() => loadData()}
+          showToast={showToast}
+        />
+      )}
+
+      {/* Modal Quản Lý Lịch Hủy Bill TCH */}
+      {showTchCancelBillModal && (
+        <TchCancelBillModal
+          isOpen={showTchCancelBillModal}
+          onClose={() => setShowTchCancelBillModal(false)}
+          emailRecipients={
+            jobs.find((j) => j.job_id === 'job_tch_cancel_bill_schedule')?.email_recipients ||
+            'hcm.it.appsupport@ggg.com.vn'
+          }
+          onEmailSent={() => loadData()}
           showToast={showToast}
         />
       )}

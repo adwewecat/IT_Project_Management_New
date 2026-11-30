@@ -319,6 +319,27 @@ DEFAULT_JOBS = [
             "cron_expression": "0 3 * * 0",
             "human_readable": "Hàng tuần lúc 03:00 Chủ Nhật"
         }
+    },
+    {
+        "job_id": "job_tch_cancel_bill_schedule",
+        "job_name": "Lịch Hủy Bill TCH",
+        "category": "report",
+        "category_name": "Báo Cáo & Vận Hành",
+        "description": "Tự động gửi email thông báo nhân sự Hủy Bill TCH vào lúc 09:00 từ Thứ 2 đến Thứ 6 tới hcm.it.appsupport@ggg.com.vn (Ca Sáng theo lịch phân công tối đa 2 nhân sự; Ca Tối: Theo lịch trực chính hotline). Bỏ qua không gửi nếu ngày đó chưa điền lịch Ca Sáng.",
+        "source_reference": "tch_cancel_bill_service.py: run_daily_tch_cancel_bill_dispatch",
+        "has_email_notification": True,
+        "email_recipients": "hcm.it.appsupport@ggg.com.vn",
+        "is_enabled": True,
+        "restricted_to_dung": False,
+        "is_hidden": False,
+        "schedule": {
+            "schedule_type": "weekly",
+            "time": "09:00",
+            "interval_minutes": 60,
+            "days_of_week": [1, 2, 3, 4, 5],
+            "cron_expression": "0 9 * * 1-5",
+            "human_readable": "09:00 (Thứ 2 - Thứ 6)"
+        }
     }
 ]
 
@@ -2416,7 +2437,100 @@ class JobSchedulerService:
                     asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
                 return JobRunLog(**err_entry)
 
-        # 16. Safe Simulation for other jobs
+        # 16. Real execution for TCH Cancel Bill Schedule (Lịch Hủy Bill TCH)
+        elif job_id == "job_tch_cancel_bill_schedule":
+            try:
+                from app.core.database import SessionLocal
+                from app.services.tch_cancel_bill_service import run_daily_tch_cancel_bill_dispatch
+
+                today = date.today()
+                recipients_cfg = job.get("email_recipients")
+
+                def _run_tch_dispatch_sync():
+                    db = SessionLocal()
+                    try:
+                        return run_daily_tch_cancel_bill_dispatch(
+                            db,
+                            target_date=today,
+                            recipients_str=recipients_cfg,
+                            triggered_by=triggered_by,
+                        )
+                    finally:
+                        db.close()
+
+                dispatch_res = await asyncio.to_thread(_run_tch_dispatch_sync)
+
+                end_dt = datetime.now()
+                duration = round((end_dt - start_dt).total_seconds(), 2)
+                end_str = end_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+                is_success = dispatch_res.status in ("SENT", "SKIPPED")
+                job["status"] = "idle"
+                job["last_run_at"] = end_str
+                job["last_duration"] = duration
+                job["last_status"] = "success" if is_success else "failed"
+                job["total_runs"] = job.get("total_runs", 0) + 1
+                if is_success:
+                    job["success_runs"] = job.get("success_runs", 0) + 1
+                else:
+                    job["failed_runs"] = job.get("failed_runs", 0) + 1
+
+                staff_display = dispatch_res.morning_staff_text or "Chưa điền"
+                details = (
+                    f"Trạng thái: {dispatch_res.status}\n"
+                    f"Ngày trực: {dispatch_res.duty_date.strftime('%d-%m-%Y')}\n"
+                    f"Ca Sáng: {staff_display}\n"
+                    f"Ca Tối: {dispatch_res.evening_policy_text}\n"
+                    f"Người nhận: {dispatch_res.recipients or ''}\n"
+                    f"Kết quả: {dispatch_res.message}"
+                )
+                log_entry = {
+                    "id": log_id,
+                    "job_id": job_id,
+                    "job_name": job["job_name"],
+                    "started_at": start_str,
+                    "finished_at": end_str,
+                    "duration_seconds": duration,
+                    "status": "success" if is_success else "failed",
+                    "message": dispatch_res.message,
+                    "details": details,
+                    "triggered_by": triggered_by,
+                }
+                self._logs.insert(0, log_entry)
+                self._save_config()
+                self._save_logs()
+                return JobRunLog(**log_entry)
+
+            except Exception as e:
+                end_dt = datetime.now()
+                duration = round((end_dt - start_dt).total_seconds(), 2)
+                end_str = end_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+                job["status"] = "idle"
+                job["last_run_at"] = end_str
+                job["last_duration"] = duration
+                job["last_status"] = "failed"
+                job["total_runs"] = job.get("total_runs", 0) + 1
+                job["failed_runs"] = job.get("failed_runs", 0) + 1
+
+                err_entry = {
+                    "id": log_id,
+                    "job_id": job_id,
+                    "job_name": job["job_name"],
+                    "started_at": start_str,
+                    "finished_at": end_str,
+                    "duration_seconds": duration,
+                    "status": "failed",
+                    "message": f"Lỗi gửi Lịch Hủy Bill TCH: {str(e)}",
+                    "details": traceback.format_exc(),
+                    "triggered_by": triggered_by,
+                }
+                self._logs.insert(0, err_entry)
+                self._save_config()
+                self._save_logs()
+                return JobRunLog(**err_entry)
+
+        # 17. Safe Simulation for other jobs
         await asyncio.sleep(0.8)
         end_dt = datetime.now()
         duration = round((end_dt - start_dt).total_seconds(), 2)

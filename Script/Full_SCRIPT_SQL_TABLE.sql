@@ -2149,3 +2149,53 @@ BEGIN
     PRINT N'Table [dbo].[HOTLINE_3CX_RELAY_TASKS] created successfully.';
 END
 GO
+
+-- ============================================================================
+-- TCH CANCEL BILL SCHEDULE (Lịch Hủy Bill TCH - gửi mail tự động 09:00 T2-T6)
+-- ============================================================================
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[TCH_CANCEL_BILL_MEMBERS]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[TCH_CANCEL_BILL_MEMBERS](
+        [id] [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [emp_code] [nvarchar](50) NOT NULL UNIQUE,
+        [full_name] [nvarchar](150) NOT NULL,
+        [is_active] [bit] NOT NULL DEFAULT 1,
+        [sort_order] [int] NOT NULL DEFAULT 0,
+        [created_at] [datetime] NOT NULL DEFAULT GETDATE(),
+        [updated_at] [datetime] NOT NULL DEFAULT GETDATE()
+    );
+    PRINT N'Table [dbo].[TCH_CANCEL_BILL_MEMBERS] created successfully.';
+END
+GO
+
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[TCH_CANCEL_BILL_SCHEDULES]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[TCH_CANCEL_BILL_SCHEDULES](
+        [id] [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [duty_date] [date] NOT NULL UNIQUE,
+        [morning_staff_json] [nvarchar](max) NULL,
+        [note] [nvarchar](500) NULL,
+        [updated_by] [nvarchar](100) NULL,
+        [updated_at] [datetime] NOT NULL DEFAULT GETDATE()
+    );
+    PRINT N'Table [dbo].[TCH_CANCEL_BILL_SCHEDULES] created successfully.';
+END
+GO
+
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[TCH_CANCEL_BILL_LOGS]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[TCH_CANCEL_BILL_LOGS](
+        [id] [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [duty_date] [date] NOT NULL,
+        [morning_staff_text] [nvarchar](500) NOT NULL DEFAULT N'',
+        [evening_policy_text] [nvarchar](255) NOT NULL DEFAULT N'Theo lịch trực chính hotline',
+        [status] [nvarchar](30) NOT NULL DEFAULT N'SENT',
+        [recipients] [nvarchar](500) NULL,
+        [triggered_by] [nvarchar](100) NULL,
+        [error_message] [nvarchar](max) NULL,
+        [sent_at] [datetime] NOT NULL DEFAULT GETDATE()
+    );
+    CREATE INDEX [IX_TCH_CANCEL_BILL_LOGS_DATE_STATUS] ON [dbo].[TCH_CANCEL_BILL_LOGS] ([duty_date], [status]);
+    PRINT N'Table [dbo].[TCH_CANCEL_BILL_LOGS] created successfully.';
+END
+GO

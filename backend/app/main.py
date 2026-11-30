@@ -108,6 +108,11 @@ async def lifespan(app: FastAPI):
             Hotline3cxHoliday,
             Hotline3cxRelayTask,
         )
+        from app.models.tch_cancel_bill import (
+            TchCancelBillMember,
+            TchCancelBillSchedule,
+            TchCancelBillLog,
+        )
         from sqlalchemy import text
         Base.metadata.create_all(engine, tables=[
             OvernightDeviceLog.__table__,
@@ -135,6 +140,9 @@ async def lifespan(app: FastAPI):
             Hotline3cxConfig.__table__,
             Hotline3cxHoliday.__table__,
             Hotline3cxRelayTask.__table__,
+            TchCancelBillMember.__table__,
+            TchCancelBillSchedule.__table__,
+            TchCancelBillLog.__table__,
         ], checkfirst=True)
 
         # Tự động nạp mẫu kịch bản mặc định nếu bảng trống
@@ -474,6 +482,54 @@ async def lifespan(app: FastAPI):
                        )
                     BEGIN
                         CREATE INDEX IX_HOTLINE_3CX_RELAY_TASKS_STATUS_DATE ON dbo.HOTLINE_3CX_RELAY_TASKS(status, duty_date);
+                    END
+
+                    -- Tu dong tao cac bang Lich Huy Bill TCH neu chua ton tai
+                    IF OBJECT_ID('dbo.TCH_CANCEL_BILL_MEMBERS', 'U') IS NULL
+                    BEGIN
+                        CREATE TABLE dbo.TCH_CANCEL_BILL_MEMBERS (
+                            id INT IDENTITY(1,1) PRIMARY KEY,
+                            emp_code NVARCHAR(50) NOT NULL UNIQUE,
+                            full_name NVARCHAR(150) NOT NULL,
+                            is_active BIT NOT NULL DEFAULT 1,
+                            sort_order INT NOT NULL DEFAULT 0,
+                            created_at DATETIME NOT NULL DEFAULT GETDATE(),
+                            updated_at DATETIME NOT NULL DEFAULT GETDATE()
+                        );
+                    END
+                    IF OBJECT_ID('dbo.TCH_CANCEL_BILL_SCHEDULES', 'U') IS NULL
+                    BEGIN
+                        CREATE TABLE dbo.TCH_CANCEL_BILL_SCHEDULES (
+                            id INT IDENTITY(1,1) PRIMARY KEY,
+                            duty_date DATE NOT NULL UNIQUE,
+                            morning_staff_json NVARCHAR(MAX) NULL,
+                            note NVARCHAR(500) NULL,
+                            updated_by NVARCHAR(100) NULL,
+                            updated_at DATETIME NOT NULL DEFAULT GETDATE()
+                        );
+                    END
+                    IF OBJECT_ID('dbo.TCH_CANCEL_BILL_LOGS', 'U') IS NULL
+                    BEGIN
+                        CREATE TABLE dbo.TCH_CANCEL_BILL_LOGS (
+                            id INT IDENTITY(1,1) PRIMARY KEY,
+                            duty_date DATE NOT NULL,
+                            morning_staff_text NVARCHAR(500) NOT NULL DEFAULT N'',
+                            evening_policy_text NVARCHAR(255) NOT NULL DEFAULT N'Theo lịch trực chính hotline',
+                            status NVARCHAR(30) NOT NULL DEFAULT N'SENT',
+                            recipients NVARCHAR(500) NULL,
+                            triggered_by NVARCHAR(100) NULL,
+                            error_message NVARCHAR(MAX) NULL,
+                            sent_at DATETIME NOT NULL DEFAULT GETDATE()
+                        );
+                    END
+                    IF OBJECT_ID('dbo.TCH_CANCEL_BILL_LOGS', 'U') IS NOT NULL
+                       AND NOT EXISTS (
+                           SELECT 1 FROM sys.indexes
+                           WHERE name = 'IX_TCH_CANCEL_BILL_LOGS_DATE_STATUS'
+                             AND object_id = OBJECT_ID('dbo.TCH_CANCEL_BILL_LOGS')
+                       )
+                    BEGIN
+                        CREATE INDEX IX_TCH_CANCEL_BILL_LOGS_DATE_STATUS ON dbo.TCH_CANCEL_BILL_LOGS(duty_date, status);
                     END
                 """))
                 _tc.commit()

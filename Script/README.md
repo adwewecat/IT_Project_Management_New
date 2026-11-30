@@ -4777,3 +4777,14 @@ estaurantService.ts: Cập nhật nút tải scrcpy.zip (~11MB) kèm nhãn ⚡ B
   - `backend`: `python -m compileall app`, smoke test `from app.main import app; print('>>> PASSED 100%')`, `AST Python 3.10` (0 lỗi), `pytest tests/test_hotline_3cx_models.py tests/test_hotline_3cx_auto.py tests/test_jobs.py -v` -> `35 passed`.
   - `frontend`: `cmd /c "npm run build"` -> `exit code 0`, tồn tại `frontend/dist/web.config`.
   - E2E Playwright live UI trên `http://localhost:5173/admin/jobs`: Kiểm tra lưu lịch trực, giữ nháp chuyển tab, lưu cấu hình bảo mật, chạy thử `DRY_RUN` vào đúng `Edit Queue 0006 -> Users`, Lightbox hiển thị ảnh (`1440x900`), đóng modal theo thứ tự LIFO `Esc`, 0 lỗi console sau tải trang.
+
+
+---
+
+### [2026-11-30] TÍNH NĂNG "LỊCH HỦY BILL TCH" TRONG QUẢN LÝ TÁC VỤ NGẦM (`job_tch_cancel_bill_schedule`)
+- **Mục tiêu:** Quản lý lịch nhân sự Hủy Bill TCH theo tuần (Thứ 2 - Thứ 6), gửi email tự động lúc `09:00` từ Thứ 2 đến Thứ 6 tới `hcm.it.appsupport@ggg.com.vn` nêu rõ ngày (`dd-mm-yyyy`), nhân sự **Ca Sáng** (chọn tối đa 2 nhân sự) và **Ca Tối** cố định `"Theo lịch trực chính hotline"`; nếu ngày nào chưa điền lịch Ca Sáng thì lúc `09:00` bỏ qua không gửi email.
+- **Database & DDL (`backend/app/main.py` lifespan + `Script/Full_SCRIPT_SQL_TABLE.sql`):**
+  - 3 bảng mới: `TCH_CANCEL_BILL_MEMBERS` (tự động seed 6 nhân sự: `E2332` Ngô Nhựt Duy, `E2343` Phạm Trần Mạnh Hùng, `N0569` Nguyễn Vũ Minh Thức, `1068182` Tô Thị Quyên, `1051640` Nguyễn Vi Trầm, `1085262` Lê Hoàng Lực), `TCH_CANCEL_BILL_SCHEDULES`, `TCH_CANCEL_BILL_LOGS` (index `IX_TCH_CANCEL_BILL_LOGS_DATE_STATUS`).
+- **Backend:** `models/tch_cancel_bill.py`, `schemas/tch_cancel_bill.py`, `services/tch_cancel_bill_service.py`, `api/v1/tch_cancel_bill.py`, đăng ký router trong `api/v1/router.py` và job `job_tch_cancel_bill_schedule` (`category: report`, tab `Tất Cả`, `09:00` T2-T6) trong `services/job_scheduler_service.py`.
+- **Frontend:** `types/tchCancelBill.ts`, `services/tchCancelBillService.ts`, `components/admin/TchCancelBillModal.tsx` (3 tab: `Lịch Phân Ca (T2 - T6)` không có nút sao chép tuần, `Lịch Sử & Xuất Excel` kèm lọc & `.xlsx`, `Danh Sách Nhân Sự` CRUD), tích hợp nút `Lịch Hủy Bill TCH & Nhân Sự` tại `pages/admin/JobManagementPage.tsx`.
+- **Kiểm thử:** `pytest tests/test_tch_cancel_bill.py -v` (`6/6 passed` bao gồm AST Python 3.10 + BOM), `compileall -q app` + `from app.main import app` `>>> PASSED 100%`, `cmd /c "npm run build"` exit `0` (`dist/web.config` `True`), Playwright UI verified `0` console errors.
