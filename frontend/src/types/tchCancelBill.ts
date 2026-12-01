@@ -33,6 +33,10 @@ export interface TchScheduleDay {
   evening_emp_codes: string[];
   evening_staff_details: TchMember[];
   evening_policy_text: string;
+  backup_time?: string | null;
+  backup_emp_codes: string[];
+  backup_staff_details: TchMember[];
+  backup_staff_text: string;
   note?: string | null;
   updated_by?: string | null;
   updated_at?: string | null;
@@ -42,6 +46,8 @@ export interface TchScheduleDayUpsert {
   duty_date: string;
   morning_emp_codes: string[];
   evening_emp_codes: string[];
+  backup_time?: string | null;
+  backup_emp_codes: string[];
   note?: string | null;
 }
 
@@ -52,6 +58,7 @@ export interface TchHistoryItem {
   weekday_label: string;
   morning_staff_text: string;
   evening_policy_text: string;
+  backup_staff_text?: string;
   status: 'SENT' | 'SCHEDULED' | 'SKIPPED' | 'FAILED' | string;
   recipients?: string | null;
   triggered_by?: string | null;
@@ -68,6 +75,7 @@ export interface TchEmailPreview {
   subject: string;
   morning_staff_text: string;
   evening_policy_text: string;
+  backup_staff_text?: string;
   plain_body: string;
   html_body: string;
 }
@@ -77,6 +85,7 @@ export interface TchDispatchResult {
   duty_date: string;
   morning_staff_text: string;
   evening_policy_text: string;
+  backup_staff_text?: string;
   recipients?: string | null;
   subject?: string | null;
   message: string;

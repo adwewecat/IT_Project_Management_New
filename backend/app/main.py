@@ -504,6 +504,8 @@ async def lifespan(app: FastAPI):
                             duty_date DATE NOT NULL UNIQUE,
                             morning_staff_json NVARCHAR(MAX) NULL,
                             evening_staff_json NVARCHAR(MAX) NULL,
+                            backup_time NVARCHAR(10) NULL,
+                            backup_staff_json NVARCHAR(MAX) NULL,
                             note NVARCHAR(500) NULL,
                             updated_by NVARCHAR(100) NULL,
                             updated_at DATETIME NOT NULL DEFAULT GETDATE()
@@ -514,6 +516,16 @@ async def lifespan(app: FastAPI):
                     BEGIN
                         ALTER TABLE dbo.TCH_CANCEL_BILL_SCHEDULES ADD evening_staff_json NVARCHAR(MAX) NULL;
                     END
+                    IF OBJECT_ID('dbo.TCH_CANCEL_BILL_SCHEDULES', 'U') IS NOT NULL
+                       AND COL_LENGTH('dbo.TCH_CANCEL_BILL_SCHEDULES', 'backup_time') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.TCH_CANCEL_BILL_SCHEDULES ADD backup_time NVARCHAR(10) NULL;
+                    END
+                    IF OBJECT_ID('dbo.TCH_CANCEL_BILL_SCHEDULES', 'U') IS NOT NULL
+                       AND COL_LENGTH('dbo.TCH_CANCEL_BILL_SCHEDULES', 'backup_staff_json') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.TCH_CANCEL_BILL_SCHEDULES ADD backup_staff_json NVARCHAR(MAX) NULL;
+                    END
                     IF OBJECT_ID('dbo.TCH_CANCEL_BILL_LOGS', 'U') IS NULL
                     BEGIN
                         CREATE TABLE dbo.TCH_CANCEL_BILL_LOGS (
@@ -521,12 +533,18 @@ async def lifespan(app: FastAPI):
                             duty_date DATE NOT NULL,
                             morning_staff_text NVARCHAR(500) NOT NULL DEFAULT N'',
                             evening_policy_text NVARCHAR(255) NOT NULL DEFAULT N'Theo lịch trực chính hotline',
+                            backup_staff_text NVARCHAR(500) NULL DEFAULT N'',
                             status NVARCHAR(30) NOT NULL DEFAULT N'SENT',
                             recipients NVARCHAR(500) NULL,
                             triggered_by NVARCHAR(100) NULL,
                             error_message NVARCHAR(MAX) NULL,
                             sent_at DATETIME NOT NULL DEFAULT GETDATE()
                         );
+                    END
+                    IF OBJECT_ID('dbo.TCH_CANCEL_BILL_LOGS', 'U') IS NOT NULL
+                       AND COL_LENGTH('dbo.TCH_CANCEL_BILL_LOGS', 'backup_staff_text') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.TCH_CANCEL_BILL_LOGS ADD backup_staff_text NVARCHAR(500) NULL DEFAULT N'';
                     END
                     IF OBJECT_ID('dbo.TCH_CANCEL_BILL_LOGS', 'U') IS NOT NULL
                        AND NOT EXISTS (

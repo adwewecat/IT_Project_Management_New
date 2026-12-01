@@ -2688,6 +2688,62 @@ async def job_schedule_worker(stop_event: asyncio.Event):
             except Exception as _bk_scan_err:
                 sched_logger.warning("Lỗi kiểm tra lịch hẹn Backup Manual 3CX: %s", _bk_scan_err)
 
+            # Kiểm tra lịch hẹn Backup Lịch Hủy Bill TCH (mỗi ngày có backup_time HH:mm và nhân sự Backup)
+            try:
+                def _find_due_tch_backups():
+                    from app.core.database import SessionLocal
+                    from app.services.tch_cancel_bill_service import (
+                        get_due_tch_backup_dispatches,
+                        has_tch_backup_sent_for_slot,
+                    )
+
+                    with SessionLocal() as _tdb:
+                        due_slots = get_due_tch_backup_dispatches(_tdb, today_date, current_time)
+                        return [
+                            hhmm
+                            for hhmm in due_slots
+                            if not has_tch_backup_sent_for_slot(_tdb, today_date, hhmm)
+                        ]
+
+                due_tch_backups = await asyncio.to_thread(_find_due_tch_backups)
+                for b_hhmm in due_tch_backups:
+                    tb_key = f"tch_backup@{today_date.isoformat()}@{b_hhmm}"
+                    tb_last = last_executed.get(tb_key)
+                    if tb_last and (now - tb_last).total_seconds() < 65:
+                        continue
+                    last_executed[tb_key] = now
+                    tch_job_cfg = job_scheduler_service._jobs.get("job_tch_cancel_bill_schedule") or {}
+                    tch_rec = tch_job_cfg.get("email_recipients")
+
+                    async def _run_tch_backup_task(t_date=today_date, t_hhmm=b_hhmm, t_rec=tch_rec):
+                        def _sync_send():
+                            from app.core.database import SessionLocal
+                            from app.services.tch_cancel_bill_service import (
+                                run_daily_tch_cancel_bill_dispatch,
+                            )
+
+                            with SessionLocal() as _db:
+                                return run_daily_tch_cancel_bill_dispatch(
+                                    _db,
+                                    target_date=t_date,
+                                    recipients_str=t_rec,
+                                    triggered_by=f"Hẹn giờ Backup ({t_hhmm})",
+                                    is_backup=True,
+                                )
+
+                        try:
+                            await asyncio.to_thread(_sync_send)
+                        except Exception as _tbe:
+                            sched_logger.error(
+                                "[TCH_BACKUP_AUTO] Lỗi gửi mail Backup lúc %s: %s",
+                                t_hhmm,
+                                _tbe,
+                            )
+
+                    asyncio.create_task(_run_tch_backup_task())
+            except Exception as _tbk_err:
+                sched_logger.warning("Lỗi kiểm tra lịch hẹn Backup Lịch Hủy Bill TCH: %s", _tbk_err)
+
             all_jobs = list(job_scheduler_service._jobs.values())
             for job in all_jobs:
                 if not job.get("is_enabled", True):

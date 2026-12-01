@@ -18,9 +18,12 @@ import {
   X,
   Mail,
   AlertCircle,
+  Clock,
+  Zap,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { DateInput } from '../ui/DateInput';
+import { TopScrollTable } from '../ui/TopScrollTable';
 import { tchCancelBillService } from '../../services/tchCancelBillService';
 import {
   TchEmailPreview,
@@ -46,6 +49,7 @@ type ActiveTab = 'schedule' | 'history' | 'members';
 
 const EVENING_POLICY_TEXT = 'Theo lịch trực chính hotline';
 const MAX_MORNING_STAFF = 2;
+const HHMM_REGEX = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 function getMondayOfIso(isoDate: string): string {
   const parts = isoDate.split('-').map(Number);
@@ -114,6 +118,8 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
   const [scheduleDays, setScheduleDays] = useState<TchScheduleDay[]>([]);
   const [draftSelections, setDraftSelections] = useState<Record<string, string[]>>({});
   const [draftEveningSelections, setDraftEveningSelections] = useState<Record<string, string[]>>({});
+  const [draftBackupSelections, setDraftBackupSelections] = useState<Record<string, string[]>>({});
+  const [draftBackupTimes, setDraftBackupTimes] = useState<Record<string, string>>({});
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
 
@@ -123,6 +129,7 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
 
   // Xem trước Email
   const [previewData, setPreviewData] = useState<TchEmailPreview | null>(null);
+  const [previewIsBackup, setPreviewIsBackup] = useState<boolean>(false);
   const [loadingPreview, setLoadingPreview] = useState<boolean>(false);
 
   // Tab Lịch Sử & Xuất Excel
@@ -162,14 +169,20 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
         setScheduleDays(weekData);
         const selMap: Record<string, string[]> = {};
         const eveMap: Record<string, string[]> = {};
+        const bakMap: Record<string, string[]> = {};
+        const bakTimeMap: Record<string, string> = {};
         const noteMap: Record<string, string> = {};
         weekData.forEach((d) => {
           selMap[d.duty_date] = [...(d.morning_emp_codes || [])];
           eveMap[d.duty_date] = [...(d.evening_emp_codes || [])];
+          bakMap[d.duty_date] = [...(d.backup_emp_codes || [])];
+          bakTimeMap[d.duty_date] = d.backup_time || '';
           noteMap[d.duty_date] = d.note || '';
         });
         setDraftSelections(selMap);
         setDraftEveningSelections(eveMap);
+        setDraftBackupSelections(bakMap);
+        setDraftBackupTimes(bakTimeMap);
         setDraftNotes(noteMap);
         setHasUnsavedChanges(false);
       } catch (err: any) {
@@ -221,21 +234,36 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
     return map;
   }, [members]);
 
-  const toggleStaffForShift = (dateIso: string, empCode: string, shift: 'morning' | 'evening') => {
-    const sourceMap = shift === 'morning' ? draftSelections : draftEveningSelections;
-    const setter = shift === 'morning' ? setDraftSelections : setDraftEveningSelections;
-    const shiftLabel = shift === 'morning' ? 'Ca Sáng' : 'Ca Tối';
-
-    const current = sourceMap[dateIso] || [];
-    if (current.includes(empCode)) {
-      const next = current.filter((c) => c !== empCode);
-      setter((prev) => ({ ...prev, [dateIso]: next }));
-      setHasUnsavedChanges(true);
-      return;
+  const getShiftStateMeta = (shift: 'morning' | 'evening' | 'backup') => {
+    if (shift === 'morning') {
+      return {
+        sourceMap: draftSelections,
+        setter: setDraftSelections,
+        label: 'Ca Sáng',
+      };
     }
+    if (shift === 'evening') {
+      return {
+        sourceMap: draftEveningSelections,
+        setter: setDraftEveningSelections,
+        label: 'Ca Tối',
+      };
+    }
+    return {
+      sourceMap: draftBackupSelections,
+      setter: setDraftBackupSelections,
+      label: 'Backup',
+    };
+  };
+
+  const addStaffToShift = (dateIso: string, empCode: string, shift: 'morning' | 'evening' | 'backup') => {
+    if (!empCode) return;
+    const { sourceMap, setter, label } = getShiftStateMeta(shift);
+    const current = sourceMap[dateIso] || [];
+    if (current.includes(empCode)) return;
     if (current.length >= MAX_MORNING_STAFF) {
       notify(
-        `Ngày ${formatDateDDMMYYYY(dateIso)}: ${shiftLabel} chỉ được chọn tối đa ${MAX_MORNING_STAFF} nhân sự!`,
+        `Ngày ${formatDateDDMMYYYY(dateIso)}: ${label} chỉ được chọn tối đa ${MAX_MORNING_STAFF} nhân sự!`,
         'error'
       );
       return;
@@ -244,34 +272,67 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
     setHasUnsavedChanges(true);
   };
 
-  const clearShiftForDay = (dateIso: string, shift: 'morning' | 'evening') => {
-    const setter = shift === 'morning' ? setDraftSelections : setDraftEveningSelections;
+  const removeStaffFromShift = (
+    dateIso: string,
+    empCode: string,
+    shift: 'morning' | 'evening' | 'backup'
+  ) => {
+    const { setter } = getShiftStateMeta(shift);
+    setter((prev) => ({
+      ...prev,
+      [dateIso]: (prev[dateIso] || []).filter((c) => c !== empCode),
+    }));
+    setHasUnsavedChanges(true);
+  };
+
+  const clearShiftForDay = (dateIso: string, shift: 'morning' | 'evening' | 'backup') => {
+    const { setter } = getShiftStateMeta(shift);
     setter((prev) => ({ ...prev, [dateIso]: [] }));
     setHasUnsavedChanges(true);
   };
 
   const persistCurrentWeek = async (silent = false): Promise<boolean> => {
     if (scheduleDays.length === 0) return true;
+    // Kiểm tra nhanh định dạng giờ hẹn Backup trước khi gọi API
+    for (const d of scheduleDays) {
+      const bt = (draftBackupTimes[d.duty_date] || '').trim();
+      if (bt && !HHMM_REGEX.test(bt)) {
+        notify(
+          `Ngày ${formatDateDDMMYYYY(d.duty_date)}: Giờ hẹn Backup '${bt}' không đúng định dạng 24h HH:mm (VD: 11:30).`,
+          'error'
+        );
+        return false;
+      }
+    }
+
     setSavingSchedule(true);
     try {
       const payload = scheduleDays.map((d) => ({
         duty_date: d.duty_date,
         morning_emp_codes: draftSelections[d.duty_date] || [],
         evening_emp_codes: draftEveningSelections[d.duty_date] || [],
+        backup_time: (draftBackupTimes[d.duty_date] || '').trim() || null,
+        backup_emp_codes: draftBackupSelections[d.duty_date] || [],
         note: (draftNotes[d.duty_date] || '').trim() || null,
       }));
       const updated = await tchCancelBillService.saveSchedules(payload);
       setScheduleDays(updated);
       const selMap: Record<string, string[]> = {};
       const eveMap: Record<string, string[]> = {};
+      const bakMap: Record<string, string[]> = {};
+      const bakTimeMap: Record<string, string> = {};
       const noteMap: Record<string, string> = {};
       updated.forEach((d) => {
         selMap[d.duty_date] = [...(d.morning_emp_codes || [])];
         eveMap[d.duty_date] = [...(d.evening_emp_codes || [])];
+        bakMap[d.duty_date] = [...(d.backup_emp_codes || [])];
+        bakTimeMap[d.duty_date] = d.backup_time || '';
         noteMap[d.duty_date] = d.note || '';
       });
       setDraftSelections(selMap);
       setDraftEveningSelections(eveMap);
+      setDraftBackupSelections(bakMap);
+      setDraftBackupTimes(bakTimeMap);
       setDraftNotes(noteMap);
       setHasUnsavedChanges(false);
       if (!silent) {
@@ -286,14 +347,15 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
     }
   };
 
-  const handleOpenPreview = async (targetDateIso: string) => {
+  const handleOpenPreview = async (targetDateIso: string, isBackup = false) => {
     if (hasUnsavedChanges) {
       const ok = await persistCurrentWeek(true);
       if (!ok) return;
     }
     setLoadingPreview(true);
     try {
-      const preview = await tchCancelBillService.previewEmail(targetDateIso);
+      const preview = await tchCancelBillService.previewEmail(targetDateIso, isBackup);
+      setPreviewIsBackup(isBackup);
       setPreviewData(preview);
     } catch (err: any) {
       notify(extractApiError(err, 'Không thể tải xem trước nội dung email.'), 'error');
@@ -302,19 +364,25 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
     }
   };
 
-  const handleSendEmailNow = async (targetDateIso: string) => {
+  const handleSendEmailNow = async (targetDateIso: string, isBackup = false) => {
     if (hasUnsavedChanges) {
       const ok = await persistCurrentWeek(true);
       if (!ok) return;
     }
     setSendingDateIso(targetDateIso);
     try {
-      const res = await tchCancelBillService.sendNow(targetDateIso, emailRecipients);
+      const res = await tchCancelBillService.sendNow(targetDateIso, emailRecipients, isBackup);
       if (res.status === 'SENT') {
-        notify(res.message || 'Đã gửi email Lịch Hủy Bill TCH thành công!', 'success');
+        notify(
+          res.message ||
+            (isBackup
+              ? 'Đã gửi email thông báo nhân sự Backup TCH thành công!'
+              : 'Đã gửi email Lịch Hủy Bill TCH thành công!'),
+          'success'
+        );
         if (onEmailSent) onEmailSent();
       } else if (res.status === 'SKIPPED') {
-        notify(res.message || 'Đã bỏ qua vì ngày này chưa điền nhân sự Ca Sáng.', 'info');
+        notify(res.message || 'Đã bỏ qua vì ngày này chưa điền nhân sự.', 'info');
       } else {
         notify(res.message || 'Gửi email thất bại.', 'error');
       }
@@ -423,64 +491,126 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
 
   const weekEndIso = useMemo(() => addDaysToIso(weekStartIso, 4), [weekStartIso]);
 
-  const renderShiftCell = (dateIso: string, shift: 'morning' | 'evening') => {
-    const isMorning = shift === 'morning';
-    const selectedCodes = (isMorning ? draftSelections[dateIso] : draftEveningSelections[dateIso]) || [];
+  const renderShiftTagSelector = (
+    dateIso: string,
+    shift: 'morning' | 'evening' | 'backup',
+    accentColor: string,
+    selectedBg: string,
+    selectedText: string,
+    placeholder: string
+  ) => {
+    const { sourceMap } = getShiftStateMeta(shift);
+    const selectedCodes = sourceMap[dateIso] || [];
+    const availableMembers = activeMembers.filter(
+      (m) => !selectedCodes.includes(m.emp_code)
+    );
     const extraInactiveCodes = selectedCodes.filter(
       (c) => !activeMembers.some((m) => m.emp_code === c)
     );
-    const accentColor = isMorning ? '#d97706' : '#2563eb';
-    const selectedBg = isMorning ? '#fef3c7' : '#dbeafe';
-    const selectedText = isMorning ? '#92400e' : '#1e40af';
 
     return (
-      <td style={{ padding: '10px 10px', verticalAlign: 'top' }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: '6px',
-            fontSize: '11.5px',
-            gap: '6px',
-          }}
-        >
-          {isMorning ? (
-            <span
-              style={{
-                fontWeight: 600,
-                color: selectedCodes.length > 0 ? '#047857' : '#b45309',
-              }}
-            >
-              {selectedCodes.length > 0
-                ? `Đã chọn ${selectedCodes.length}/${MAX_MORNING_STAFF} nhân sự`
-                : 'Chưa chọn (09:00 bỏ qua nếu trống)'}
-            </span>
-          ) : selectedCodes.length > 0 ? (
-            <span style={{ fontWeight: 600, color: '#1d4ed8' }}>
-              Đã chọn {selectedCodes.length}/{MAX_MORNING_STAFF} nhân sự
-            </span>
-          ) : (
-            <span
-              style={{
-                display: 'inline-block',
-                padding: '2px 8px',
-                borderRadius: '6px',
-                backgroundColor: '#eff6ff',
-                border: '1px solid #bfdbfe',
-                color: '#1e40af',
-                fontSize: '11.5px',
-                fontWeight: 600,
-              }}
-            >
-              Mặc định: {EVENING_POLICY_TEXT}
-            </span>
-          )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        {/* Danh sách pill đã chọn (giống Hotline 3CX) */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', minHeight: '24px' }}>
+          {selectedCodes.map((code, idx) => {
+            const found = memberByCode[code];
+            const isInactive = extraInactiveCodes.includes(code);
+            return (
+              <span
+                key={code}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '2px 7px',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  borderRadius: '4px',
+                  backgroundColor: isInactive ? '#fef2f2' : selectedBg,
+                  color: isInactive ? '#b91c1c' : selectedText,
+                  border: `1px solid ${isInactive ? '#fca5a5' : accentColor}`,
+                }}
+              >
+                <span style={{ opacity: 0.75, fontSize: '10px' }}>{idx + 1}.</span>
+                <span>{found ? `${found.emp_code} ${found.full_name}` : code}</span>
+                <button
+                  type="button"
+                  onClick={() => removeStaffFromShift(dateIso, code, shift)}
+                  style={{
+                    border: 'none',
+                    background: 'none',
+                    color: '#ef4444',
+                    cursor: 'pointer',
+                    padding: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                  title="Gỡ nhân sự này"
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            );
+          })}
 
-          {selectedCodes.length > 0 && (
+          {selectedCodes.length === 0 && (
+            shift === 'evening' ? (
+              <span
+                style={{
+                  display: 'inline-block',
+                  padding: '2px 8px',
+                  borderRadius: '5px',
+                  backgroundColor: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e40af',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                }}
+              >
+                Mặc định: {EVENING_POLICY_TEXT}
+              </span>
+            ) : (
+              <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                {shift === 'morning' ? 'Chưa chọn nhân sự nào' : 'Chưa chọn người backup'}
+              </span>
+            )
+          )}
+        </div>
+
+        {/* Dropdown thêm nhanh kiểu Hotline 3CX */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <select
+            value=""
+            disabled={selectedCodes.length >= MAX_MORNING_STAFF || availableMembers.length === 0}
+            onChange={(e) => addStaffToShift(dateIso, e.target.value, shift)}
+            style={{
+              flex: 1,
+              padding: '5px 8px',
+              fontSize: '11.5px',
+              borderRadius: '5px',
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'var(--bg-primary)',
+              color: 'var(--text-primary)',
+              cursor: selectedCodes.length >= MAX_MORNING_STAFF ? 'not-allowed' : 'pointer',
+              opacity: selectedCodes.length >= MAX_MORNING_STAFF ? 0.6 : 1,
+            }}
+          >
+            <option value="">
+              {selectedCodes.length >= MAX_MORNING_STAFF
+                ? `Đã đủ ${MAX_MORNING_STAFF}/${MAX_MORNING_STAFF} nhân sự`
+                : placeholder}
+            </option>
+            {availableMembers.map((mem) => (
+              <option key={mem.emp_code} value={mem.emp_code}>
+                {mem.emp_code} — {mem.full_name}
+              </option>
+            ))}
+          </select>
+
+          {selectedCodes.length > 0 && shift === 'evening' && (
             <button
               type="button"
-              onClick={() => clearShiftForDay(dateIso, shift)}
+              onClick={() => clearShiftForDay(dateIso, 'evening')}
               style={{
                 border: 'none',
                 background: 'transparent',
@@ -490,95 +620,162 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
                 fontWeight: 600,
                 whiteSpace: 'nowrap',
               }}
+              title="Xóa lựa chọn Ca Tối để về mặc định Hotline"
             >
-              {isMorning ? 'Bỏ chọn hết' : 'Về mặc định Hotline'}
+              Về Hotline
             </button>
           )}
         </div>
+      </div>
+    );
+  };
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-          {activeMembers.map((mem) => {
-            const orderIdx = selectedCodes.indexOf(mem.emp_code);
-            const isSelected = orderIdx !== -1;
-            const disabled = !isSelected && selectedCodes.length >= MAX_MORNING_STAFF;
+  const renderShiftCell = (dateIso: string, shift: 'morning' | 'evening') => {
+    const isMorning = shift === 'morning';
+    const accentColor = isMorning ? 'rgba(217, 119, 6, 0.4)' : 'rgba(37, 99, 235, 0.35)';
+    const selectedBg = isMorning ? '#fef3c7' : 'rgba(37, 99, 235, 0.1)';
+    const selectedText = isMorning ? '#92400e' : '#1d4ed8';
+    const placeholder = isMorning ? '+ Thêm nhân sự ca sáng...' : '+ Thêm nhân sự ca tối...';
 
-            return (
-              <button
-                key={mem.emp_code}
-                type="button"
-                onClick={() => toggleStaffForShift(dateIso, mem.emp_code, shift)}
+    return (
+      <td style={{ padding: '10px 10px', verticalAlign: 'top' }}>
+        {renderShiftTagSelector(dateIso, shift, accentColor, selectedBg, selectedText, placeholder)}
+      </td>
+    );
+  };
+
+  const renderBackupCell = (dateIso: string) => {
+    const bt = (draftBackupTimes[dateIso] || '').trim();
+    const bCodes = draftBackupSelections[dateIso] || [];
+    const timeInvalid = bt.length > 0 && !HHMM_REGEX.test(bt);
+    const armed = bt.length > 0 && !timeInvalid && bCodes.length > 0;
+
+    return (
+      <td
+        style={{
+          padding: '10px 10px',
+          verticalAlign: 'top',
+          borderLeft: '2px solid var(--border-color)',
+          backgroundColor: armed ? 'rgba(13, 148, 136, 0.05)' : 'transparent',
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          {/* Ô nhập giờ hẹn 24h HH:mm giống Hotline 3CX */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <Clock
+              size={13}
+              style={{
+                flexShrink: 0,
+                color: timeInvalid ? '#dc2626' : armed ? '#0f766e' : 'var(--text-secondary)',
+              }}
+            />
+            <input
+              type="text"
+              value={draftBackupTimes[dateIso] || ''}
+              onChange={(e) => {
+                const rawVal = e.target.value;
+                setDraftBackupTimes((prev) => ({ ...prev, [dateIso]: rawVal }));
+                setHasUnsavedChanges(true);
+              }}
+              placeholder="Giờ hẹn (VD: 11:30)"
+              maxLength={5}
+              style={{
+                flex: 1,
+                minWidth: '92px',
+                padding: '4px 7px',
+                fontSize: '11.5px',
+                borderRadius: '5px',
+                border: timeInvalid
+                  ? '1px solid #ef4444'
+                  : armed
+                    ? '1px solid #0d9488'
+                    : '1px solid var(--border-color)',
+                backgroundColor: 'var(--bg-primary)',
+                color: 'var(--text-primary)',
+                fontWeight: armed ? 700 : 400,
+              }}
+              title="Tùy chọn: nhập giờ 24h HH:mm để hệ thống tự gửi mail Backup đúng giờ hẹn"
+            />
+            {armed && (
+              <span
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  padding: '3px 8px',
-                  borderRadius: '6px',
-                  fontSize: '11.5px',
-                  fontWeight: isSelected ? 600 : 500,
-                  cursor: 'pointer',
-                  opacity: disabled ? 0.52 : 1,
-                  border: isSelected ? `1px solid ${accentColor}` : '1px solid var(--border-color)',
-                  backgroundColor: isSelected ? selectedBg : 'var(--bg-secondary)',
-                  color: isSelected ? selectedText : 'var(--text-primary)',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  padding: '2px 5px',
+                  borderRadius: '4px',
+                  backgroundColor: 'rgba(13, 148, 136, 0.14)',
+                  color: '#0f766e',
+                  whiteSpace: 'nowrap',
                 }}
-                title={
-                  disabled
-                    ? `Đã đủ tối đa ${MAX_MORNING_STAFF} nhân sự ${isMorning ? 'Ca Sáng' : 'Ca Tối'}`
-                    : `${mem.full_name} - ${mem.emp_code}`
-                }
               >
-                {isSelected && (
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: '15px',
-                      height: '15px',
-                      borderRadius: '999px',
-                      backgroundColor: accentColor,
-                      color: '#ffffff',
-                      fontSize: '9.5px',
-                      fontWeight: 700,
-                    }}
-                  >
-                    {orderIdx + 1}
-                  </span>
-                )}
-                <span>
-                  {mem.full_name} ({mem.emp_code})
-                </span>
-              </button>
-            );
-          })}
+                Đã hẹn {bt}
+              </span>
+            )}
+            {timeInvalid && (
+              <span style={{ fontSize: '10px', fontWeight: 600, color: '#dc2626', whiteSpace: 'nowrap' }}>
+                Sai giờ
+              </span>
+            )}
+          </div>
 
-          {extraInactiveCodes.map((code) => {
-            const found = memberByCode[code];
-            return (
+          {renderShiftTagSelector(
+            dateIso,
+            'backup',
+            'rgba(13, 148, 136, 0.4)',
+            'rgba(13, 148, 136, 0.1)',
+            '#0f766e',
+            '+ Thêm backup...'
+          )}
+
+          {bCodes.length > 0 && (
+            <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
               <button
-                key={code}
                 type="button"
-                onClick={() => toggleStaffForShift(dateIso, code, shift)}
+                onClick={() => handleOpenPreview(dateIso, true)}
+                disabled={loadingPreview}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
-                  padding: '3px 8px',
-                  borderRadius: '6px',
-                  fontSize: '11.5px',
+                  gap: '3px',
+                  padding: '3px 7px',
+                  fontSize: '10.5px',
                   fontWeight: 600,
-                  border: '1px solid #dc2626',
-                  backgroundColor: '#fef2f2',
-                  color: '#b91c1c',
+                  borderRadius: '4px',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--bg-secondary)',
+                  color: 'var(--text-primary)',
                   cursor: 'pointer',
                 }}
-                title="Nhân sự đã tạm ẩn - nhấp để gỡ"
+                title="Xem trước nội dung email thông báo Backup"
               >
-                <X size={11} />
-                <span>{found ? `${found.full_name} (${code})` : code}</span>
+                <Eye size={10} />
+                <span>Xem Mail</span>
               </button>
-            );
-          })}
+
+              <button
+                type="button"
+                onClick={() => handleSendEmailNow(dateIso, true)}
+                disabled={sendingDateIso === dateIso}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  padding: '3px 8px',
+                  fontSize: '10.5px',
+                  fontWeight: 600,
+                  borderRadius: '4px',
+                  border: '1px solid #0d9488',
+                  backgroundColor: 'rgba(13, 148, 136, 0.08)',
+                  color: '#0f766e',
+                  cursor: 'pointer',
+                }}
+                title="Gửi ngay email thông báo nhân sự Backup thay thế khi nhân sự chính nghỉ"
+              >
+                <Zap size={10} />
+                <span>Gửi Mail Backup</span>
+              </button>
+            </div>
+          )}
         </div>
       </td>
     );
@@ -589,7 +786,7 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        maxWidth="1360px"
+        maxWidth="1420px"
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div
@@ -811,107 +1008,126 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
                 <AlertCircle size={15} color="#d97706" style={{ flexShrink: 0 }} />
                 <span>
                   <strong>Ca Sáng:</strong> chọn tối đa <strong>2 nhân sự</strong>/ngày •{' '}
-                  <strong>Ca Tối (tùy chọn):</strong> có thể chọn tối đa 2 nhân sự, nếu để trống sẽ tự điền{' '}
-                  <strong>"{EVENING_POLICY_TEXT}"</strong> • Lúc <strong>09:00 hàng ngày (T2–T6)</strong>, nếu ngày nào chưa điền lịch hệ thống sẽ bỏ qua không gửi email.
+                  <strong>Ca Tối (tùy chọn):</strong> trống → <strong>"{EVENING_POLICY_TEXT}"</strong> •{' '}
+                  <strong>Backup (nếu NS chính nghỉ):</strong> chọn nhân sự dự phòng + giờ hẹn tùy chọn (<strong>HH:mm</strong>) để hiển thị trong email hoặc gửi thông báo riêng •{' '}
+                  Lúc <strong>09:00 (T2–T6)</strong> bỏ qua nếu ngày chưa điền lịch.
                 </span>
               </div>
 
-              {/* Bảng lịch T2 - T6 với sticky header */}
+              {/* Bảng lịch T2 - T6 với sticky header & thanh cuộn ngang trên đỉnh */}
               <div
                 style={{
                   border: '1px solid var(--border-color)',
                   borderRadius: '8px',
-                  overflowY: 'auto',
-                  maxHeight: '48vh',
+                  overflow: 'hidden',
                 }}
               >
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                  <thead>
-                    <tr
-                      style={{
-                        position: 'sticky',
-                        top: 0,
-                        zIndex: 10,
-                        backgroundColor: 'var(--bg-secondary)',
-                        borderBottom: '1px solid var(--border-color)',
-                      }}
-                    >
-                      <th style={{ padding: '10px 10px', textAlign: 'left', width: '118px', color: 'var(--text-primary)' }}>
-                        Ngày / Thứ
-                      </th>
-                      <th style={{ padding: '10px 10px', textAlign: 'left', color: 'var(--text-primary)' }}>
-                        Ca Sáng (Chọn tối đa 2 nhân sự)
-                      </th>
-                      <th style={{ padding: '10px 10px', textAlign: 'left', color: 'var(--text-primary)' }}>
-                        Ca Tối (Trống → {EVENING_POLICY_TEXT})
-                      </th>
-                      <th style={{ padding: '10px 10px', textAlign: 'left', width: '140px', color: 'var(--text-primary)' }}>
-                        Ghi Chú
-                      </th>
-                      <th style={{ padding: '10px 10px', textAlign: 'center', width: '118px', color: 'var(--text-primary)' }}>
-                        Thao Tác Mail
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {loadingSchedule ? (
-                      <tr>
-                        <td colSpan={5} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                          Đang tải lịch tuần...
-                        </td>
+                <TopScrollTable maxHeight="48vh">
+                  <table style={{ width: '100%', minWidth: '1200px', borderCollapse: 'collapse', fontSize: '12px' }}>
+                    <thead>
+                      <tr
+                        style={{
+                          position: 'sticky',
+                          top: 0,
+                          zIndex: 10,
+                          backgroundColor: 'var(--bg-secondary)',
+                          borderBottom: '2px solid var(--border-color)',
+                        }}
+                      >
+                        <th style={{ padding: '10px 10px', textAlign: 'left', width: '110px', color: 'var(--text-primary)' }}>
+                          Ngày / Thứ
+                        </th>
+                        <th style={{ padding: '10px 10px', textAlign: 'left', width: '250px', color: 'var(--text-primary)' }}>
+                          Ca Sáng (Tối đa 2 NS)
+                        </th>
+                        <th style={{ padding: '10px 10px', textAlign: 'left', width: '250px', color: 'var(--text-primary)' }}>
+                          Ca Tối (Trống → Hotline)
+                        </th>
+                        <th
+                          style={{
+                            padding: '10px 10px',
+                            textAlign: 'left',
+                            width: '275px',
+                            color: '#0f766e',
+                            borderLeft: '2px solid var(--border-color)',
+                            backgroundColor: 'rgba(13, 148, 136, 0.06)',
+                          }}
+                        >
+                          <div>Backup (Nếu NS chính nghỉ)</div>
+                          <div style={{ fontSize: '10.5px', fontWeight: 400, color: 'var(--text-secondary)' }}>
+                            Chọn NS dự phòng &amp; giờ hẹn / gửi mail
+                          </div>
+                        </th>
+                        <th style={{ padding: '10px 10px', textAlign: 'left', width: '135px', color: 'var(--text-primary)' }}>
+                          Ghi Chú
+                        </th>
+                        <th style={{ padding: '10px 10px', textAlign: 'center', width: '110px', color: 'var(--text-primary)' }}>
+                          Thao Tác Mail
+                        </th>
                       </tr>
-                    ) : scheduleDays.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                          Không có dữ liệu tuần này.
-                        </td>
-                      </tr>
-                    ) : (
-                      scheduleDays.map((day) => {
-                        const isToday = day.duty_date === todayIso;
+                    </thead>
+                    <tbody>
+                      {loadingSchedule ? (
+                        <tr>
+                          <td colSpan={6} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                            Đang tải lịch tuần...
+                          </td>
+                        </tr>
+                      ) : scheduleDays.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                            Không có dữ liệu tuần này.
+                          </td>
+                        </tr>
+                      ) : (
+                        scheduleDays.map((day) => {
+                          const isToday = day.duty_date === todayIso;
 
-                        return (
-                          <tr
-                            key={day.duty_date}
-                            style={{
-                              borderBottom: '1px solid var(--border-color)',
-                              backgroundColor: isToday ? 'rgba(245, 158, 11, 0.06)' : 'var(--bg-card)',
-                            }}
-                          >
-                            {/* Ngày / Thứ */}
-                            <td style={{ padding: '10px 10px', verticalAlign: 'top' }}>
-                              <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '13px' }}>
-                                {day.weekday_label}
-                              </div>
-                              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                                {formatDateDDMMYYYY(day.duty_date)}
-                              </div>
-                              {isToday && (
-                                <span
-                                  style={{
-                                    display: 'inline-block',
-                                    marginTop: '4px',
-                                    padding: '2px 7px',
-                                    borderRadius: '999px',
-                                    backgroundColor: '#fef3c7',
-                                    color: '#b45309',
-                                    border: '1px solid #fcd34d',
-                                    fontSize: '10.5px',
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  Hôm nay
-                                </span>
-                              )}
-                            </td>
+                          return (
+                            <tr
+                              key={day.duty_date}
+                              style={{
+                                borderBottom: '1px solid var(--border-color)',
+                                backgroundColor: isToday ? 'rgba(245, 158, 11, 0.06)' : 'var(--bg-card)',
+                              }}
+                            >
+                              {/* Ngày / Thứ */}
+                              <td style={{ padding: '10px 10px', verticalAlign: 'top' }}>
+                                <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '13px' }}>
+                                  {day.weekday_label}
+                                </div>
+                                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                                  {formatDateDDMMYYYY(day.duty_date)}
+                                </div>
+                                {isToday && (
+                                  <span
+                                    style={{
+                                      display: 'inline-block',
+                                      marginTop: '4px',
+                                      padding: '2px 7px',
+                                      borderRadius: '999px',
+                                      backgroundColor: '#fef3c7',
+                                      color: '#b45309',
+                                      border: '1px solid #fcd34d',
+                                      fontSize: '10.5px',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    Hôm nay
+                                  </span>
+                                )}
+                              </td>
 
-                            {/* Ca Sáng */}
-                            {renderShiftCell(day.duty_date, 'morning')}
+                              {/* Ca Sáng */}
+                              {renderShiftCell(day.duty_date, 'morning')}
 
-                            {/* Ca Tối (tùy chọn — để trống mặc định "Theo lịch trực chính hotline") */}
-                            {renderShiftCell(day.duty_date, 'evening')}
+                              {/* Ca Tối */}
+                              {renderShiftCell(day.duty_date, 'evening')}
 
-                            {/* Ghi Chú */}
+                              {/* Backup (Nếu NS chính nghỉ) */}
+                              {renderBackupCell(day.duty_date)}
+
+                              {/* Ghi Chú */}
                             <td style={{ padding: '10px 12px', verticalAlign: 'top' }}>
                               <input
                                 type="text"
@@ -993,6 +1209,7 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
                     )}
                   </tbody>
                 </table>
+                </TopScrollTable>
               </div>
 
               {/* Thanh nút hành động chính Tab 1 */}
@@ -1257,24 +1474,27 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
                       <th style={{ padding: '10px 10px', textAlign: 'left' }}>
                         Ca Sáng (Nhân sự Hủy Bill TCH)
                       </th>
-                      <th style={{ padding: '10px 10px', textAlign: 'left', width: '190px' }}>Ca Tối</th>
-                      <th style={{ padding: '10px 10px', textAlign: 'center', width: '155px' }}>Trạng Thái</th>
+                      <th style={{ padding: '10px 10px', textAlign: 'left', width: '185px' }}>Ca Tối</th>
+                      <th style={{ padding: '10px 10px', textAlign: 'left', width: '185px', color: '#0f766e' }}>
+                        Backup (Nếu NS nghỉ)
+                      </th>
+                      <th style={{ padding: '10px 10px', textAlign: 'center', width: '150px' }}>Trạng Thái</th>
                       <th style={{ padding: '10px 10px', textAlign: 'center', width: '130px' }}>
                         Thời Gian Gửi
                       </th>
-                      <th style={{ padding: '10px 10px', textAlign: 'left', width: '185px' }}>Email Nhận</th>
+                      <th style={{ padding: '10px 10px', textAlign: 'left', width: '175px' }}>Email Nhận</th>
                     </tr>
                   </thead>
                   <tbody>
                     {loadingHistory ? (
                       <tr>
-                        <td colSpan={8} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                        <td colSpan={9} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
                           Đang tải dữ liệu lịch sử...
                         </td>
                       </tr>
                     ) : historyItems.length === 0 ? (
                       <tr>
-                        <td colSpan={8} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                        <td colSpan={9} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
                           Không có bản ghi lịch sử phù hợp bộ lọc.
                         </td>
                       </tr>
@@ -1306,6 +1526,9 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
                             </td>
                             <td style={{ padding: '9px 10px', color: '#1e40af', fontWeight: 600 }}>
                               {item.evening_policy_text || EVENING_POLICY_TEXT}
+                            </td>
+                            <td style={{ padding: '9px 10px', color: '#0f766e', fontWeight: 600 }}>
+                              {item.backup_staff_text || '—'}
                             </td>
                             <td style={{ padding: '9px 10px', textAlign: 'center' }}>
                               <span
@@ -1707,7 +1930,7 @@ export const TchCancelBillModal: React.FC<TchCancelBillModalProps> = ({
               {previewData.will_send && (
                 <button
                   type="button"
-                  onClick={() => handleSendEmailNow(previewData.duty_date)}
+                  onClick={() => handleSendEmailNow(previewData.duty_date, previewIsBackup)}
                   disabled={sendingDateIso === previewData.duty_date}
                   style={{
                     display: 'inline-flex',

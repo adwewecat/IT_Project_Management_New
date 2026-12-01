@@ -173,11 +173,14 @@ def export_history_excel(
 @router.get("/preview-email", response_model=TchEmailPreviewOut)
 def preview_email(
     duty_date: Optional[date] = Query(None, description="Ngày cần xem trước (YYYY-MM-DD)"),
+    is_backup: bool = Query(False, description="Xem trước email thông báo Backup"),
     db: Session = Depends(get_db),
     current_user=Depends(require_admin),
 ):
     """Xem trước nội dung email sẽ gửi cho ngày được chọn."""
-    return tch_cancel_bill_service.preview_tch_email(db, target_date=duty_date)
+    return tch_cancel_bill_service.preview_tch_email(
+        db, target_date=duty_date, is_backup=is_backup
+    )
 
 
 @router.post("/send-now", response_model=TchDispatchResultOut)
@@ -189,8 +192,9 @@ def send_email_now(
     """Gửi ngay email Lịch Hủy Bill TCH cho ngày chỉ định (mặc định hôm nay)."""
     from app.services.job_scheduler_service import job_scheduler_service
 
-    username = getattr(current_user, "username", "Admin")
+    username = getattr(current_user, "user_name1", None) or getattr(current_user, "username", "Admin")
     target_d = payload.duty_date if payload else None
+    is_backup = bool(payload.is_backup) if payload else False
     job_cfg = job_scheduler_service._jobs.get("job_tch_cancel_bill_schedule") or {}
     default_rec = job_cfg.get("email_recipients") or tch_cancel_bill_service.DEFAULT_TCH_RECIPIENTS
     eff_rec = (payload.recipients if payload and payload.recipients else None) or default_rec
@@ -200,4 +204,5 @@ def send_email_now(
         target_date=target_d,
         recipients_str=eff_rec,
         triggered_by=username,
+        is_backup=is_backup,
     )

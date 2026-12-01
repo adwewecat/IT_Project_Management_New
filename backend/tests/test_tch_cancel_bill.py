@@ -291,6 +291,8 @@ def test_dispatch_skips_when_empty_or_weekend_and_sends_formatted_email():
                     duty_date=tuesday,
                     morning_emp_codes=["E2343"],
                     evening_emp_codes=["N0569", "1085262"],
+                    backup_time="11:30",
+                    backup_emp_codes=["1068182"],
                 )
             ],
             updated_by="admin",
@@ -304,7 +306,45 @@ def test_dispatch_skips_when_empty_or_weekend_and_sends_formatted_email():
         assert res_custom_evening.status == "SENT"
         assert len(sent_calls) == 2
         assert "Nhân viên : Nguyễn Vũ Minh Thức - N0569; Lê Hoàng Lực - 1085262" in sent_calls[1]["plain_body"]
+        assert "Backup (Nếu nhân sự chính nghỉ): Nhân viên : Tô Thị Quyên - 1068182" in sent_calls[1]["plain_body"]
         assert EVENING_POLICY_TEXT not in sent_calls[1]["plain_body"]
+
+        # 6. Hẹn giờ Backup tới hạn + gửi mail Backup & chống trùng
+        from app.services.tch_cancel_bill_service import (
+            get_due_tch_backup_dispatches,
+            has_tch_backup_sent_for_slot,
+        )
+
+        assert get_due_tch_backup_dispatches(db, tuesday, "11:30") == ["11:30"]
+        assert not has_tch_backup_sent_for_slot(db, tuesday, "11:30")
+
+        res_backup = run_daily_tch_cancel_bill_dispatch(
+            db,
+            target_date=tuesday,
+            triggered_by="Hẹn giờ Backup (11:30)",
+            send_fn=_fake_send,
+            is_backup=True,
+        )
+        assert res_backup.status == "SENT"
+        assert len(sent_calls) == 3
+        assert "Backup" in sent_calls[2]["subject"]
+        assert "Tô Thị Quyên - 1068182" in sent_calls[2]["plain_body"]
+        assert has_tch_backup_sent_for_slot(db, tuesday, "11:30")
+
+        # 7. Giờ hẹn Backup sai định dạng bị từ chối
+        with pytest.raises(ValueError):
+            upsert_schedules(
+                db,
+                [
+                    TchScheduleDayUpsert(
+                        duty_date=tuesday,
+                        morning_emp_codes=["E2343"],
+                        backup_time="25:99",
+                        backup_emp_codes=["1068182"],
+                    )
+                ],
+                updated_by="admin",
+            )
     finally:
         db.close()
 

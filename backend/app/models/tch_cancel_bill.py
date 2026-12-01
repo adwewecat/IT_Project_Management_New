@@ -34,6 +34,8 @@ class TchCancelBillSchedule(Base):
     duty_date = Column(Date, unique=True, nullable=False, index=True)
     morning_staff_json = Column(UnicodeText, nullable=True)  # JSON mảng mã nhân viên Ca Sáng (tối đa 2)
     evening_staff_json = Column(UnicodeText, nullable=True)  # JSON mảng mã nhân viên Ca Tối (nếu trống -> Theo lịch trực chính hotline)
+    backup_time = Column(Unicode(10), nullable=True)  # Giờ hẹn gửi mail Backup 24h HH:mm (tùy chọn)
+    backup_staff_json = Column(UnicodeText, nullable=True)  # JSON mảng mã nhân viên Backup khi NS chính nghỉ (tối đa 2)
     note = Column(Unicode(500), nullable=True)
     updated_by = Column(Unicode(100), nullable=True)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now, nullable=False)
@@ -50,6 +52,7 @@ class TchCancelBillLog(Base):
     evening_policy_text = Column(
         Unicode(255), nullable=False, default="Theo lịch trực chính hotline"
     )
+    backup_staff_text = Column(Unicode(500), nullable=True, default="")
     status = Column(Unicode(30), nullable=False, default="SENT")  # SENT | SKIPPED | FAILED
     recipients = Column(Unicode(500), nullable=True)
     triggered_by = Column(Unicode(100), nullable=True)

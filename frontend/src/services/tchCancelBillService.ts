@@ -93,17 +93,25 @@ export const tchCancelBillService = {
   },
 
   // Xem trước & Gửi email
-  previewEmail: async (dutyDateIso?: string): Promise<TchEmailPreview> => {
+  previewEmail: async (dutyDateIso?: string, isBackup = false): Promise<TchEmailPreview> => {
+    const params: Record<string, string | boolean> = {};
+    if (dutyDateIso) params.duty_date = dutyDateIso;
+    if (isBackup) params.is_backup = true;
     const res = await apiClient.get<TchEmailPreview>('/tch-cancel-bill/preview-email', {
-      params: dutyDateIso ? { duty_date: dutyDateIso } : undefined,
+      params: Object.keys(params).length ? params : undefined,
     });
     return res.data;
   },
 
-  sendNow: async (dutyDateIso?: string, recipients?: string): Promise<TchDispatchResult> => {
+  sendNow: async (
+    dutyDateIso?: string,
+    recipients?: string,
+    isBackup = false
+  ): Promise<TchDispatchResult> => {
     const res = await apiClient.post<TchDispatchResult>('/tch-cancel-bill/send-now', {
       duty_date: dutyDateIso || undefined,
       recipients: recipients || undefined,
+      is_backup: isBackup,
     });
     return res.data;
   },

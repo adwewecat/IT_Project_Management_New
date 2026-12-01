@@ -46,7 +46,7 @@ class TchMemberOut(TchMemberBase):
 
 
 class TchScheduleDayUpsert(BaseModel):
-    """Cấu hình Ca Sáng & Ca Tối (tùy chọn) Hủy Bill TCH cho một ngày cụ thể (mỗi ca tối đa 2 nhân sự)."""
+    """Cấu hình Ca Sáng, Ca Tối (tùy chọn) & Backup Hủy Bill TCH cho một ngày cụ thể (mỗi nhóm tối đa 2 nhân sự)."""
 
     duty_date: date
     morning_emp_codes: List[str] = Field(
@@ -56,6 +56,15 @@ class TchScheduleDayUpsert(BaseModel):
     evening_emp_codes: List[str] = Field(
         default_factory=list,
         description="Danh sách mã nhân sự Ca Tối (tối đa 2 người; để trống -> Theo lịch trực chính hotline)",
+    )
+    backup_time: Optional[str] = Field(
+        default=None,
+        max_length=10,
+        description="Giờ hẹn tự động gửi mail Backup 24h HH:mm (VD: 11:30)",
+    )
+    backup_emp_codes: List[str] = Field(
+        default_factory=list,
+        description="Danh sách mã nhân sự Backup khi NS chính nghỉ (tối đa 2 người)",
     )
     note: Optional[str] = Field(default=None, max_length=500)
 
@@ -73,6 +82,10 @@ class TchScheduleDayOut(BaseModel):
     evening_emp_codes: List[str] = Field(default_factory=list)
     evening_staff_details: List[TchMemberOut] = Field(default_factory=list)
     evening_policy_text: str = "Theo lịch trực chính hotline"
+    backup_time: Optional[str] = None
+    backup_emp_codes: List[str] = Field(default_factory=list)
+    backup_staff_details: List[TchMemberOut] = Field(default_factory=list)
+    backup_staff_text: str = ""
     note: Optional[str] = None
     updated_by: Optional[str] = None
     updated_at: Optional[datetime] = None
@@ -93,6 +106,7 @@ class TchHistoryItem(BaseModel):
     weekday_label: str
     morning_staff_text: str
     evening_policy_text: str = "Theo lịch trực chính hotline"
+    backup_staff_text: str = ""
     status: str  # SENT | SKIPPED | FAILED | SCHEDULED
     recipients: Optional[str] = None
     triggered_by: Optional[str] = None
@@ -106,6 +120,7 @@ class TchSendNowRequest(BaseModel):
 
     duty_date: Optional[date] = None
     recipients: Optional[str] = None
+    is_backup: bool = False
 
 
 class TchDispatchResultOut(BaseModel):
@@ -115,6 +130,7 @@ class TchDispatchResultOut(BaseModel):
     duty_date: date
     morning_staff_text: str
     evening_policy_text: str = "Theo lịch trực chính hotline"
+    backup_staff_text: str = ""
     recipients: str = ""
     subject: str = ""
     message: str = ""
@@ -131,5 +147,6 @@ class TchEmailPreviewOut(BaseModel):
     subject: str
     morning_staff_text: str
     evening_policy_text: str = "Theo lịch trực chính hotline"
+    backup_staff_text: str = ""
     plain_body: str
     html_body: str
