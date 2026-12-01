@@ -305,8 +305,11 @@ def test_dispatch_skips_when_empty_or_weekend_and_sends_formatted_email():
         )
         assert res_custom_evening.status == "SENT"
         assert len(sent_calls) == 2
+        assert "Dear Team App,\nThông tin nhân sự phụ trách Hủy Bill TCH ngày 01-12-2026 (Thứ Ba):" in sent_calls[1]["plain_body"]
         assert "Nhân viên : Nguyễn Vũ Minh Thức - N0569; Lê Hoàng Lực - 1085262" in sent_calls[1]["plain_body"]
-        assert "Backup (Nếu nhân sự chính nghỉ): Nhân viên : Tô Thị Quyên - 1068182" in sent_calls[1]["plain_body"]
+        assert "Backup (Nếu nhân sự chính nghỉ) : Nhân viên : Tô Thị Quyên - 1068182" in sent_calls[1]["plain_body"]
+        assert "Dear Team App," in sent_calls[1]["html_body"]
+        assert "Backup (Nếu nhân sự chính nghỉ)" in sent_calls[1]["html_body"]
         assert EVENING_POLICY_TEXT not in sent_calls[1]["plain_body"]
 
         # 6. Hẹn giờ Backup tới hạn + gửi mail Backup & chống trùng

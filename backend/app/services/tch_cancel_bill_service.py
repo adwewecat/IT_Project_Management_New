@@ -471,13 +471,14 @@ def build_tch_cancel_bill_email(
     )
     clean_backup = (backup_text or "").strip()
     backup_plain_line = (
-        f"- Backup (Nếu nhân sự chính nghỉ): Nhân viên : {clean_backup}\n"
+        f"- Backup (Nếu nhân sự chính nghỉ) : Nhân viên : {clean_backup}\n"
         if clean_backup
         else ""
     )
 
     plain_body = (
-        f"Nhân sự hủy bill TCH ngày {date_str} ({weekday_label}):\n"
+        "Dear Team App,\n"
+        f"Thông tin nhân sự phụ trách Hủy Bill TCH ngày {date_str} ({weekday_label}):\n"
         f"- Ca Sáng: {morning_line_value}\n"
         f"- Ca Tối: {evening_line_value}\n"
         f"{backup_plain_line}\n"
@@ -503,7 +504,7 @@ def build_tch_cancel_bill_email(
         backup_row_html = f"""
             <tr>
               <td style="padding: 10px 12px; border: 1px solid #E5E7EB; background: #F0FDFA; font-weight: 700; color: #0F766E;">
-                Backup (Nếu NS chính nghỉ)
+                Backup (Nếu nhân sự chính nghỉ)
               </td>
               <td style="padding: 10px 12px; border: 1px solid #E5E7EB; font-weight: 600; color: #0F766E;">
                 {safe_backup_val}
@@ -527,18 +528,19 @@ def build_tch_cancel_bill_email(
       <meta charset="utf-8" />
     </head>
     <body style="font-family: 'Segoe UI', Tahoma, Arial, sans-serif; color: #1F2937; font-size: 14px; line-height: 1.6;">
-      <div style="max-width: 620px; margin: 0 auto; border: 1px solid #E5E7EB; border-radius: 10px; overflow: hidden; background: #FFFFFF;">
+      <div style="max-width: 640px; margin: 0 auto; border: 1px solid #E5E7EB; border-radius: 10px; overflow: hidden; background: #FFFFFF;">
         <div style="background: {header_grad}; color: #FFFFFF; padding: 14px 20px;">
           <div style="font-size: 16px; font-weight: 700;">{header_title}</div>
           <div style="font-size: 12.5px; opacity: 0.95;">Ngày {date_str} ({weekday_label})</div>
         </div>
         <div style="padding: 18px 20px;">
+          <p style="margin: 0 0 4px 0;">Dear Team App,</p>
           <p style="margin: 0 0 12px 0;">
-            Kính gửi Team App Support, thông tin nhân sự phụ trách <strong>Hủy Bill TCH</strong> ngày <strong>{date_str} ({weekday_label})</strong>:
+            Thông tin nhân sự phụ trách <strong>Hủy Bill TCH</strong> ngày <strong>{date_str} ({weekday_label})</strong>:
           </p>
           <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 13.5px;">
             <tr>
-              <td style="padding: 10px 12px; border: 1px solid #E5E7EB; background: #FFFBEB; font-weight: 700; width: 170px; color: #92400E;">
+              <td style="padding: 10px 12px; border: 1px solid #E5E7EB; background: #FFFBEB; font-weight: 700; width: 225px; color: #92400E;">
                 Ca Sáng
               </td>
               <td style="padding: 10px 12px; border: 1px solid #E5E7EB; font-weight: 600; color: #111827;">
