@@ -89,17 +89,17 @@ function getActiveTokenAtCursor(text: string, cursorPos: number): TokenSlice {
   };
 }
 
-function extractExistingEmails(text: string, excludeStart: number, excludeEnd: number): Set<string> {
-  const before = text.slice(0, excludeStart);
-  const after = text.slice(excludeEnd);
-  const combined = `${before};${after}`;
+function extractCompletedEmails(text: string): Set<string> {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const set = new Set<string>();
-  combined
+  text
     .replace(/;/g, ',')
     .split(',')
     .forEach((raw) => {
       const cleaned = raw.trim().toLowerCase();
-      if (cleaned) set.add(cleaned);
+      if (cleaned && emailRegex.test(cleaned)) {
+        set.add(cleaned);
+      }
     });
   return set;
 }
@@ -125,6 +125,7 @@ export const EmailRecipientInput: React.FC<EmailRecipientInputProps> = ({
   const listRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<number | null>(null);
   const requestSeqRef = useRef<number>(0);
+  const suppressNextOpenRef = useRef<boolean>(false);
 
   // Đóng dropdown theo LIFO khi bấm Esc (không làm đóng modal soạn mail bên dưới)
   const dropdownZIndex = useModalStack(dropdownOpen, () => setDropdownOpen(false), 1200);
@@ -137,15 +138,7 @@ export const EmailRecipientInput: React.FC<EmailRecipientInputProps> = ({
     return value.length;
   }, [value.length]);
 
-  const tokenSlice = useMemo(
-    () => getActiveTokenAtCursor(value, getCursorPosition()),
-    [value, getCursorPosition]
-  );
-
-  const existingSet = useMemo(
-    () => extractExistingEmails(value, tokenSlice.start, tokenSlice.end),
-    [value, tokenSlice.start, tokenSlice.end]
-  );
+  const existingSet = useMemo(() => extractCompletedEmails(value), [value]);
 
   const filteredRecent = useMemo(
     () => recentItems.filter((item) => !existingSet.has(item.email.toLowerCase())),
@@ -279,6 +272,7 @@ export const EmailRecipientInput: React.FC<EmailRecipientInputProps> = ({
     const insertedCore = `${insertedPrefix}${item.email}; `;
     const nextValue = afterRaw ? `${beforeRaw}${insertedCore}${afterRaw}` : `${beforeRaw}${insertedCore}`;
 
+    suppressNextOpenRef.current = true;
     onChange(nextValue);
     setDropdownOpen(false);
     setHighlightedIdx(0);
@@ -295,6 +289,9 @@ export const EmailRecipientInput: React.FC<EmailRecipientInputProps> = ({
         inputRef.current.focus();
         inputRef.current.setSelectionRange(nextCursor, nextCursor);
       }
+      window.setTimeout(() => {
+        suppressNextOpenRef.current = false;
+      }, 60);
     });
   };
 
@@ -315,9 +312,10 @@ export const EmailRecipientInput: React.FC<EmailRecipientInputProps> = ({
   };
 
   const handleInputFocus = () => {
+    if (suppressNextOpenRef.current) return;
     const curPos = getCursorPosition();
     const slice = getActiveTokenAtCursor(value, curPos);
-    // Nếu ô đang trống hoặc con trỏ đứng sau dấu ';' (token rỗng), tự mở 10 lịch sử gần nhất
+    // Chỉ tự mở 10 lịch sử gần nhất khi ô trống hoặc con trỏ đứng ở phần nhập tiếp (token rỗng/chưa là email hoàn chỉnh)
     const isCompleteEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(slice.token);
     if (!isCompleteEmail) {
       setDropdownOpen(true);
@@ -326,6 +324,7 @@ export const EmailRecipientInput: React.FC<EmailRecipientInputProps> = ({
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    suppressNextOpenRef.current = false;
     const nextVal = e.target.value;
     const nextCursor = e.target.selectionStart ?? nextVal.length;
     onChange(nextVal);
@@ -374,8 +373,13 @@ export const EmailRecipientInput: React.FC<EmailRecipientInputProps> = ({
         key={`${item.source}_${item.email}`}
         data-suggestion-idx={globalIdx}
         onMouseDown={(e) => {
-          // Ngăn input mất focus trước khi chọn
+          // Giữ focus trong input nhưng chưa đóng trước khi click hoàn tất (tránh click xuyên xuống ô Cc bên dưới)
           e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
           handleSelectSuggestion(item);
         }}
         onMouseEnter={() => setHighlightedIdx(globalIdx)}
@@ -441,7 +445,11 @@ export const EmailRecipientInput: React.FC<EmailRecipientInputProps> = ({
         {allowHide && (
           <button
             type="button"
-            onMouseDown={(e) => handleHideRecentItem(e, item.email)}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => handleHideRecentItem(e, item.email)}
             title="Xóa khỏi gợi ý gần đây"
             style={{
               border: 'none',
@@ -474,6 +482,7 @@ export const EmailRecipientInput: React.FC<EmailRecipientInputProps> = ({
           onFocus={handleInputFocus}
           onKeyDown={handleKeyDown}
           onClick={() => {
+            if (suppressNextOpenRef.current) return;
             const curPos = getCursorPosition();
             const slice = getActiveTokenAtCursor(value, curPos);
             if (!slice.token) {

@@ -4805,3 +4805,4 @@ estaurantService.ts: Cập nhật nút tải scrcpy.zip (~11MB) kèm nhãn ⚡ B
 - **Frontend (`EmailRecipientInput.tsx`, `WebmailComposeModal.tsx`, `webmailService.ts`):**
   - Dropdown gợi ý To/Cc dùng chung cho cả Soạn Thư Mới lẫn Trả Lời / Chuyển Tiếp (avatar, tên, email, nút `×` xóa, phím mũi tên/`Enter`/`Tab`, `Esc` LIFO chỉ đóng dropdown).
 - **Kiểm thử:** `pytest tests/test_webmail_recipient_suggestions.py -v` (`4/4 passed`), `compileall -q app` ✓, `from app.main import app` `>>> PASSED 100%` ✓, `cmd /c "npm run build"` exit `0` (`dist/web.config` `True`), Playwright `/webmail` `0` console errors.
+- **Sửa lỗi [2026-12-04] (`EmailRecipientInput.tsx`):** Chuyển `handleSelectSuggestion` sang `onClick` + cờ `suppressNextOpenRef` để đóng dứt điểm dropdown sau khi chọn (tránh `focus()`/`click-through` mở lại) và dùng `extractCompletedEmails(value)` loại bỏ mọi email hoàn chỉnh đã có trong ô khỏi danh sách gợi ý bất kể vị trí con trỏ.
