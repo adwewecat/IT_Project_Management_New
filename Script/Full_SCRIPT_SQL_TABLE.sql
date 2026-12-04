@@ -2203,3 +2203,23 @@ BEGIN
     PRINT N'Table [dbo].[TCH_CANCEL_BILL_LOGS] created successfully.';
 END
 GO
+
+-- ============================================================================
+-- WEBMAIL RECIPIENT HISTORY (Gợi ý 10 người nhận gần đây + tìm kiếm danh bạ To/Cc)
+-- ============================================================================
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[WEBMAIL_RECIPIENT_HISTORY]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[WEBMAIL_RECIPIENT_HISTORY](
+        [id] [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [username] [nvarchar](100) NOT NULL,
+        [email_address] [nvarchar](255) NOT NULL,
+        [display_name] [nvarchar](255) NULL,
+        [use_count] [int] NOT NULL DEFAULT 1,
+        [is_hidden] [bit] NOT NULL DEFAULT 0,
+        [last_used_at] [datetime] NOT NULL DEFAULT GETDATE()
+    );
+    CREATE UNIQUE INDEX [UX_WEBMAIL_RECIP_HIST_USER_EMAIL] ON [dbo].[WEBMAIL_RECIPIENT_HISTORY] ([username], [email_address]);
+    CREATE INDEX [IX_WEBMAIL_RECIP_HIST_USER_TIME] ON [dbo].[WEBMAIL_RECIPIENT_HISTORY] ([username], [last_used_at] DESC);
+    PRINT N'Table [dbo].[WEBMAIL_RECIPIENT_HISTORY] created successfully.';
+END
+GO

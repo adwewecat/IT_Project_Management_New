@@ -293,3 +293,40 @@ def get_sent_logs(
 ):
     """Lấy danh sách nhật ký email đã gửi từ hệ thống webmail."""
     return WebmailService.get_sent_logs(db, limit=limit)
+
+
+# ==========================================
+# GỢI Ý & LỊCH SỬ NGƯỜI NHẬN (TO / CC AUTOCOMPLETE)
+# ==========================================
+
+@router.get("/recipient-suggestions")
+def get_recipient_suggestions(
+    q: str = Query("", max_length=120, description="Từ khóa tìm kiếm tên hoặc email"),
+    limit: int = Query(10, ge=1, le=20, description="Số lượng gợi ý tối đa mỗi nhóm"),
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(get_current_user)
+):
+    """
+    Lấy tối đa 10 lịch sử email gần nhất và danh sách gợi ý danh bạ khớp với từ khóa đang gõ ở To/Cc.
+    """
+    return WebmailService.get_recipient_suggestions(
+        db=db,
+        username=current_user.username,
+        query=q,
+        limit_recent=limit,
+        limit_other=limit,
+    )
+
+
+@router.delete("/recipient-suggestions")
+def hide_recipient_suggestion(
+    email: str = Query(..., min_length=3, max_length=255, description="Địa chỉ email cần xóa khỏi lịch sử gợi ý"),
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(get_current_user)
+):
+    """Xóa/ẩn một địa chỉ email khỏi danh sách lịch sử gợi ý gần đây của user hiện tại."""
+    return WebmailService.hide_recipient_suggestion(
+        db=db,
+        username=current_user.username,
+        email=email,
+    )

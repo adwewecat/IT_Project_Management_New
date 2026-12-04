@@ -97,7 +97,13 @@ async def lifespan(app: FastAPI):
             AgentMultitaskScriptTemplate,
             AgentMultitaskPackageTemplate
         )
-        from app.models.webmail import SystemEmailConfig, UserEmailSignature, WebmailSentLog, WebmailUserRead
+        from app.models.webmail import (
+            SystemEmailConfig,
+            UserEmailSignature,
+            WebmailSentLog,
+            WebmailUserRead,
+            WebmailRecipientHistory,
+        )
         from app.models.managed_api import ManagedAPI
         from app.models.gpms_report import GpmsReportBatch, GpmsRegionConfig
         from app.models.hotline_3cx_auto import (
@@ -131,6 +137,7 @@ async def lifespan(app: FastAPI):
             UserEmailSignature.__table__,
             WebmailSentLog.__table__,
             WebmailUserRead.__table__,
+            WebmailRecipientHistory.__table__,
             ManagedAPI.__table__,
             GpmsReportBatch.__table__,
             GpmsRegionConfig.__table__,
@@ -554,6 +561,38 @@ async def lifespan(app: FastAPI):
                        )
                     BEGIN
                         CREATE INDEX IX_TCH_CANCEL_BILL_LOGS_DATE_STATUS ON dbo.TCH_CANCEL_BILL_LOGS(duty_date, status);
+                    END
+
+                    -- Tu dong tao bang lich su nguoi nhan Webmail To/Cc
+                    IF OBJECT_ID('dbo.WEBMAIL_RECIPIENT_HISTORY', 'U') IS NULL
+                    BEGIN
+                        CREATE TABLE dbo.WEBMAIL_RECIPIENT_HISTORY (
+                            id INT IDENTITY(1,1) PRIMARY KEY,
+                            username NVARCHAR(100) NOT NULL,
+                            email_address NVARCHAR(255) NOT NULL,
+                            display_name NVARCHAR(255) NULL,
+                            use_count INT NOT NULL DEFAULT 1,
+                            is_hidden BIT NOT NULL DEFAULT 0,
+                            last_used_at DATETIME NOT NULL DEFAULT GETDATE()
+                        );
+                    END
+                    IF OBJECT_ID('dbo.WEBMAIL_RECIPIENT_HISTORY', 'U') IS NOT NULL
+                       AND NOT EXISTS (
+                           SELECT 1 FROM sys.indexes
+                           WHERE name = 'UX_WEBMAIL_RECIP_HIST_USER_EMAIL'
+                             AND object_id = OBJECT_ID('dbo.WEBMAIL_RECIPIENT_HISTORY')
+                       )
+                    BEGIN
+                        CREATE UNIQUE INDEX UX_WEBMAIL_RECIP_HIST_USER_EMAIL ON dbo.WEBMAIL_RECIPIENT_HISTORY(username, email_address);
+                    END
+                    IF OBJECT_ID('dbo.WEBMAIL_RECIPIENT_HISTORY', 'U') IS NOT NULL
+                       AND NOT EXISTS (
+                           SELECT 1 FROM sys.indexes
+                           WHERE name = 'IX_WEBMAIL_RECIP_HIST_USER_TIME'
+                             AND object_id = OBJECT_ID('dbo.WEBMAIL_RECIPIENT_HISTORY')
+                       )
+                    BEGIN
+                        CREATE INDEX IX_WEBMAIL_RECIP_HIST_USER_TIME ON dbo.WEBMAIL_RECIPIENT_HISTORY(username, last_used_at DESC);
                     END
                 """))
                 _tc.commit()

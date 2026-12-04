@@ -143,3 +143,17 @@ class WebmailDetailCache(Base):
     cached_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
 
 
+class WebmailRecipientHistory(Base):
+    """Bảng lưu lịch sử 10+ địa chỉ email người nhận gần đây theo từng user cho autocomplete To/Cc."""
+    __tablename__ = "WEBMAIL_RECIPIENT_HISTORY"
+    __table_args__ = {"schema": "dbo"}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(Unicode(100), nullable=False, index=True)
+    email_address: Mapped[str] = mapped_column(Unicode(255), nullable=False, index=True)
+    display_name: Mapped[Optional[str]] = mapped_column(Unicode(255), nullable=True)
+    use_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    is_hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False, index=True)
+
+

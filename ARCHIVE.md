@@ -5,6 +5,10 @@
 
 <!-- Archived entries go below, newest archived at top -->
 
+- **[2026-11-19] Bổ sung tính năng Chỉnh Sửa Lịch Hẹn Giờ Đẩy Param Chưa Chạy (`PENDING`)**
+  - **Done:** Tách helper backend/frontend và bổ sung API `PUT /api/v1/mongodb/scheduled-param-jobs/{job_id}` cùng chế độ sửa cho dòng `PENDING` trong `MongoDbParamManagementTask.tsx`.
+  - **Verification:** `4 passed` (`pytest tests/test_scheduled_param_job_edit.py`), `cmd /c "npm run build"` exit 0, Playwright MCP verified `0` console errors.
+
 - **[2026-11-19] Khắc phục triệt để lỗi "nhà hàng ma" TCH, lệch checkbox & nhảy bộ đếm tại `Quản Lý Lịch Hẹn Giờ Đẩy Param` (`MongoDbParamManagementTask.tsx`)**
   - **Root Cause:** Hai cặp nhà hàng active trong `dbo.RESTAURANT` dùng chung địa chỉ `ip` (`1080`/`1163` dùng chung `10.60.10.x/24`, `1095`/`1162` dùng chung `10.60.40.x/24`). Lưới chọn nhà hàng dùng `key={ip}` nên khi lọc theo từ khóa (`TCH`, `gogi`, `ashima`), React fiber Map bị ghi đè khóa trùng khiến các DOM `<label>` (`The Coffee House 771 Phan Văn Trị`, `The Coffee House Cư Xá Bình Thới`) bị bỏ lại vĩnh viễn làm "node ma", nhân bản nhiều bản sao và tách rời trạng thái checkbox khỏi React state. Ngoài ra `handleCreateScheduledJob` thiếu điều kiện `&& newJobTargetScope !== 'CURRENT'` khi kiểm tra mảng chọn.
   - **Done:** Đổi React `key` sang `r.id != null ? String(r.id) : `${ip}_${idx}`` cho cả hai danh sách `matchedNewJobRestaurants` & `matchedBatchRestaurants`; tách helper dùng chung `getRestaurantMongoIp`, `toggleSelectAllMatchedIps`, `toggleSingleSelectedIp`, `areAllMatchedIpsSelected` (loại trùng bằng `Set`); hiển thị động nút `✓ Chọn Tất Cả (N)` / `✕ Bỏ Chọn (N)` và nút `Xóa đã chọn`; sửa guard `newJobTargetScope !== 'CURRENT'` trong `handleCreateScheduledJob`.

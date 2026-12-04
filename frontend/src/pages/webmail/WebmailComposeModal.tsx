@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
+import { EmailRecipientInput } from '../../components/webmail/EmailRecipientInput';
 import { webmailService } from '../../services/webmailService';
 import { resolveEditorPaste } from '../../utils/webmailPaste';
 
@@ -589,14 +590,12 @@ export const WebmailComposeModal: React.FC<WebmailComposeModalProps> = ({
             To :
           </div>
           <div style={{ flex: 1, position: 'relative' }}>
-            <input
-              type="text"
+            <EmailRecipientInput
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={setTo}
               placeholder="Nhập địa chỉ email người nhận (phân cách bởi dấu ; hoặc dấu ,)"
-              className="input-field"
-              style={{ width: '100%', boxSizing: 'border-box', padding: '7px 10px', fontSize: '13px' }}
-              autoFocus
+              ariaLabel="To"
+              autoFocus={!initialTo}
             />
           </div>
           {!showCc && (
@@ -624,20 +623,13 @@ export const WebmailComposeModal: React.FC<WebmailComposeModalProps> = ({
             <div style={{ width: '60px', fontWeight: 700, color: 'var(--text-primary)', textAlign: 'right' }}>
               Cc :
             </div>
-            <div style={{ flex: 1 }}>
-              <input
-                type="text"
+            <div style={{ flex: 1, position: 'relative' }}>
+              <EmailRecipientInput
                 value={cc}
-                onChange={(e) => setCc(e.target.value)}
+                onChange={setCc}
                 placeholder="Mặc định: hcm.it.appsupport@ggg.com.vn ; tuan.pham@ggg.com.vn ; (có thể thêm hoặc xóa)"
-                className="input-field"
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  padding: '7px 10px',
-                  fontSize: '13px',
-                  backgroundColor: 'var(--bg-secondary)',
-                }}
+                ariaLabel="Cc"
+                inputStyle={{ backgroundColor: 'var(--bg-secondary)' }}
               />
             </div>
           </div>

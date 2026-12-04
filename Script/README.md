@@ -4792,3 +4792,16 @@ estaurantService.ts: Cập nhật nút tải scrcpy.zip (~11MB) kèm nhãn ⚡ B
 - **Cập nhật [2026-11-30] (Production `.25`):** Đã khởi tạo trực tiếp 3 bảng `TCH_CANCEL_BILL_MEMBERS` (seed sẵn 6 nhân sự mặc định), `TCH_CANCEL_BILL_SCHEDULES` (gồm `evening_staff_json` kiểu `NVARCHAR(MAX)`), `TCH_CANCEL_BILL_LOGS` (kèm index `IX_TCH_CANCEL_BILL_LOGS_DATE_STATUS`) trên SQL Server `172.16.8.25:1433` (Database `ITDEPT`). Chỉ cần copy `backend/app` và `frontend/dist` lên `.25` là chạy ngay.
 - **Cập nhật [2026-12-01] (UI kiểu Hotline 3CX & Backup):** Đổi cách chọn nhân sự sang pill tag (`×`) + dropdown `<select>` kiểu Hotline 3CX; bổ sung cột **Backup (Nếu NS chính nghỉ)** (`backup_time`, `backup_staff_json` trên `TCH_CANCEL_BILL_SCHEDULES`, `backup_staff_text` trên `TCH_CANCEL_BILL_LOGS`, đã chạy DDL trên local & `.25`), hiển thị dòng Backup trong email, hỗ trợ `Giờ hẹn HH:mm` tự gửi mail Backup qua `job_schedule_worker` hoặc bấm `Gửi Mail Backup` ngay, và thêm cột Backup trong Lịch sử & Excel.
 - **Cập nhật [2026-12-01] (Mẫu Email):** Đổi lời mở đầu email thành 2 dòng `Dear Team App,` / `Thông tin nhân sự phụ trách Hủy Bill TCH ngày dd-mm-yyyy (Thứ ...):` và nhãn dòng Backup thành `Backup (Nếu nhân sự chính nghỉ)`.
+
+
+---
+
+### [2026-12-04] TÍNH NĂNG GỢI Ý 10 LỊCH SỬ GẦN NHẤT & TÌM KIẾM DANH BẠ TO / CC TRÊN WEBMAIL
+- **Database & DDL (`backend/app/main.py` lifespan + `Script/Full_SCRIPT_SQL_TABLE.sql` + SQL Server local & `.25`):**
+  - Thêm bảng `dbo.WEBMAIL_RECIPIENT_HISTORY` (`username`, `email_address`, `display_name`, `use_count`, `is_hidden`, `last_used_at`) và 2 index (`UX_WEBMAIL_RECIP_HIST_USER_EMAIL`, `IX_WEBMAIL_RECIP_HIST_USER_TIME`).
+- **Backend (`webmail_service.py`, `api/v1/webmail.py`):**
+  - Lưu lịch sử mỗi khi gửi thành công (`record_recipient_history`), backfill mượt từ `WEBMAIL_SENT_LOG`, ghép tên hiển thị từ `WEBMAIL_DETAIL_CACHE` / `WEBMAIL_INBOX_CACHE` / `LIST_USER` / `RESTAURANT`.
+  - API `GET /api/v1/webmail/recipient-suggestions` (10 gần nhất + tìm kiếm không dấu tách 2 nhóm `recent` & `suggestions`) và `DELETE /api/v1/webmail/recipient-suggestions`.
+- **Frontend (`EmailRecipientInput.tsx`, `WebmailComposeModal.tsx`, `webmailService.ts`):**
+  - Dropdown gợi ý To/Cc dùng chung cho cả Soạn Thư Mới lẫn Trả Lời / Chuyển Tiếp (avatar, tên, email, nút `×` xóa, phím mũi tên/`Enter`/`Tab`, `Esc` LIFO chỉ đóng dropdown).
+- **Kiểm thử:** `pytest tests/test_webmail_recipient_suggestions.py -v` (`4/4 passed`), `compileall -q app` ✓, `from app.main import app` `>>> PASSED 100%` ✓, `cmd /c "npm run build"` exit `0` (`dist/web.config` `True`), Playwright `/webmail` `0` console errors.

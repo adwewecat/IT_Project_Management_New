@@ -16,6 +16,7 @@ import time
 import logging
 import smtplib
 import ssl
+import unicodedata
 from datetime import datetime, timezone, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -39,9 +40,11 @@ from app.models.webmail import (
     WebmailSentLog,
     WebmailUserRead,
     WebmailInboxCache,
-    WebmailDetailCache
+    WebmailDetailCache,
+    WebmailRecipientHistory,
 )
 from app.models.user import User
+from app.models.restaurant import Restaurant
 
 logger = logging.getLogger(__name__)
 
@@ -1601,6 +1604,13 @@ class WebmailService:
         except Exception as dbe:
             logger.warning(f"Không thể ghi nhật ký WEBMAIL_SENT_LOG: {dbe}")
 
+        # Lưu lịch sử người nhận gần đây cho tính năng autocomplete To/Cc của user hiện tại
+        if sent_status == "SUCCESS":
+            try:
+                cls.record_recipient_history(db, current_user.username, all_recipients)
+            except Exception as rhe:
+                logger.warning(f"Không thể cập nhật WEBMAIL_RECIPIENT_HISTORY: {rhe}")
+
         if sent_status == "FAILED":
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -1644,3 +1654,352 @@ class WebmailService:
                 "sent_at_vn": l.sent_at.strftime("%d/%m/%Y %H:%M:%S") if l.sent_at else ""
             })
         return results
+
+    # ==========================================
+    # GỢI Ý & LỊCH SỬ NGƯỜI NHẬN (TO / CC AUTOCOMPLETE)
+    # ==========================================
+
+    @staticmethod
+    def _fold_vi_text(text: Optional[str]) -> str:
+        """Chuẩn hóa chuỗi tiếng Việt không dấu để tìm kiếm nhanh theo tên hoặc email."""
+        raw = (text or "").strip().lower()
+        if not raw:
+            return ""
+        raw = raw.replace("đ", "d")
+        decomposed = unicodedata.normalize("NFKD", raw)
+        return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+    @staticmethod
+    def _extract_clean_email(raw: Optional[str]) -> str:
+        """Trích xuất địa chỉ email hợp lệ dạng lowercase từ chuỗi thô hoặc 'Tên <email>'."""
+        val = (raw or "").strip()
+        if not val:
+            return ""
+        if "<" in val and ">" in val:
+            inner = val.split("<", 1)[1].split(">", 1)[0].strip()
+            val = inner or val
+        val = val.strip(" ,;\"'").lower()
+        if "@" not in val or " " in val:
+            return ""
+        local_part, domain_part = val.split("@", 1)
+        if not local_part or "." not in domain_part:
+            return ""
+        return val
+
+    @classmethod
+    def _build_contact_directory_map(cls, db: Session) -> Dict[str, Dict[str, str]]:
+        """
+        Tổng hợp danh bạ tên hiển thị + email từ:
+        1. WEBMAIL_DETAIL_CACHE (người gửi & người nhận To/Cc)
+        2. WEBMAIL_INBOX_CACHE (người gửi)
+        3. LIST_USER (nhân sự hệ thống)
+        4. RESTAURANT (email cửa hàng/nhà hàng)
+        """
+        directory: Dict[str, Dict[str, str]] = {}
+
+        def _upsert_entry(email_raw: Optional[str], name_raw: Optional[str], source: str) -> None:
+            em = cls._extract_clean_email(email_raw)
+            if not em:
+                return
+            nm = (name_raw or "").strip()
+            if nm.lower() == em:
+                nm = ""
+            existing = directory.get(em)
+            if not existing:
+                directory[em] = {"email": em, "display_name": nm, "source": source}
+            elif nm and not existing.get("display_name"):
+                existing["display_name"] = nm
+
+        try:
+            detail_rows = db.execute(
+                select(
+                    WebmailDetailCache.sender_email,
+                    WebmailDetailCache.sender_name,
+                    WebmailDetailCache.to_recipients_json,
+                    WebmailDetailCache.cc_recipients_json,
+                )
+                .order_by(desc(WebmailDetailCache.cached_at))
+                .limit(250)
+            ).all()
+            for s_email, s_name, to_json, cc_json in detail_rows:
+                _upsert_entry(s_email, s_name, "inbox")
+                for raw_json in (to_json, cc_json):
+                    if not raw_json:
+                        continue
+                    try:
+                        parsed = json.loads(raw_json)
+                        if isinstance(parsed, list):
+                            for item in parsed:
+                                if isinstance(item, dict):
+                                    _upsert_entry(item.get("email"), item.get("name"), "inbox")
+                    except Exception:
+                        pass
+        except Exception as e:
+            logger.debug(f"Bỏ qua đọc WEBMAIL_DETAIL_CACHE cho gợi ý email: {e}")
+
+        try:
+            inbox_rows = db.execute(
+                select(WebmailInboxCache.sender_email, WebmailInboxCache.sender_name)
+                .order_by(desc(WebmailInboxCache.received_datetime))
+                .limit(300)
+            ).all()
+            for s_email, s_name in inbox_rows:
+                _upsert_entry(s_email, s_name, "inbox")
+        except Exception as e:
+            logger.debug(f"Bỏ qua đọc WEBMAIL_INBOX_CACHE cho gợi ý email: {e}")
+
+        try:
+            user_rows = db.execute(
+                select(User.email, User.full_name).where(User.active == True)  # noqa: E712
+            ).all()
+            for u_email, u_name in user_rows:
+                _upsert_entry(u_email, u_name, "directory")
+        except Exception as e:
+            logger.debug(f"Bỏ qua đọc LIST_USER cho gợi ý email: {e}")
+
+        try:
+            rest_rows = db.execute(
+                select(Restaurant.email, Restaurant.res)
+            ).all()
+            for r_email, r_name in rest_rows:
+                _upsert_entry(r_email, r_name, "restaurant")
+        except Exception as e:
+            logger.debug(f"Bỏ qua đọc RESTAURANT cho gợi ý email: {e}")
+
+        return directory
+
+    @classmethod
+    def record_recipient_history(
+        cls,
+        db: Session,
+        username: str,
+        emails: List[str],
+    ) -> None:
+        """Ghi nhận hoặc cập nhật thứ tự sử dụng gần đây cho từng email To/Cc sau khi gửi thành công."""
+        clean_user = (username or "").strip()
+        if not clean_user or not emails:
+            return
+
+        unique_emails: List[str] = []
+        for raw_e in emails:
+            em = cls._extract_clean_email(raw_e)
+            if em and em not in unique_emails:
+                unique_emails.append(em)
+
+        if not unique_emails:
+            return
+
+        directory_map = cls._build_contact_directory_map(db)
+        now_ts = datetime.now()
+
+        for idx, em in enumerate(unique_emails):
+            row = db.execute(
+                select(WebmailRecipientHistory).where(
+                    WebmailRecipientHistory.username == clean_user,
+                    WebmailRecipientHistory.email_address == em,
+                )
+            ).scalar_one_or_none()
+            dir_entry = directory_map.get(em) or {}
+            best_name = dir_entry.get("display_name") or None
+            # Giữ ổn định thứ tự các địa chỉ trong cùng một lần gửi
+            stamp = now_ts - timedelta(milliseconds=idx * 5)
+
+            if row:
+                row.use_count = int(row.use_count or 0) + 1
+                row.is_hidden = False
+                row.last_used_at = stamp
+                if best_name and not row.display_name:
+                    row.display_name = best_name
+            else:
+                db.add(
+                    WebmailRecipientHistory(
+                        username=clean_user,
+                        email_address=em,
+                        display_name=best_name,
+                        use_count=1,
+                        is_hidden=False,
+                        last_used_at=stamp,
+                    )
+                )
+        db.commit()
+
+    @classmethod
+    def get_recipient_suggestions(
+        cls,
+        db: Session,
+        username: str,
+        query: str = "",
+        limit_recent: int = 10,
+        limit_other: int = 10,
+    ) -> Dict[str, Any]:
+        """
+        Trả về danh sách gợi ý người nhận cho To/Cc theo chuẩn mail client:
+        - `recent`: tối đa 10 địa chỉ đã gõ/gửi gần đây nhất của user (tự backfill từ WEBMAIL_SENT_LOG nếu chưa có đủ).
+        - `suggestions`: khi có từ khóa `query`, gợi ý thêm các liên hệ khớp từ hộp thư, nhân sự & nhà hàng.
+        """
+        clean_user = (username or "").strip()
+        q_raw = (query or "").strip()
+        q_folded = cls._fold_vi_text(q_raw)
+
+        directory_map = cls._build_contact_directory_map(db)
+
+        hist_rows = db.execute(
+            select(WebmailRecipientHistory)
+            .where(WebmailRecipientHistory.username == clean_user)
+            .order_by(
+                desc(WebmailRecipientHistory.last_used_at),
+                desc(WebmailRecipientHistory.use_count),
+            )
+        ).scalars().all()
+
+        hidden_emails = {
+            (r.email_address or "").strip().lower()
+            for r in hist_rows
+            if r.is_hidden
+        }
+
+        recent_pool: List[Dict[str, Any]] = []
+        seen_recent: set = set()
+
+        for row in hist_rows:
+            if row.is_hidden:
+                continue
+            em = cls._extract_clean_email(row.email_address)
+            if not em or em in seen_recent:
+                continue
+            seen_recent.add(em)
+            dir_info = directory_map.get(em) or {}
+            disp_name = (row.display_name or "").strip() or dir_info.get("display_name") or ""
+            recent_pool.append(
+                {
+                    "email": em,
+                    "display_name": disp_name,
+                    "source": "recent",
+                    "last_used_at": row.last_used_at.isoformat() if row.last_used_at else None,
+                }
+            )
+
+        # Backfill mượt từ WEBMAIL_SENT_LOG (ưu tiên thư của user trước, sau đó thư chung) nếu chưa đủ pool
+        if len(recent_pool) < 50:
+            sent_logs = db.execute(
+                select(WebmailSentLog)
+                .where(WebmailSentLog.status == "SUCCESS")
+                .order_by(desc(WebmailSentLog.sent_at))
+                .limit(120)
+            ).scalars().all()
+
+            ordered_logs = sorted(
+                sent_logs,
+                key=lambda x: (
+                    1 if (x.sender_username or "").strip().lower() == clean_user.lower() else 0,
+                    x.sent_at.timestamp() if x.sent_at else 0.0,
+                ),
+                reverse=True,
+            )
+
+            for slog in ordered_logs:
+                combined_str = f"{slog.to_emails or ''}; {slog.cc_emails or ''}"
+                for raw_tok in combined_str.replace(";", ",").split(","):
+                    em = cls._extract_clean_email(raw_tok)
+                    if not em or em in hidden_emails or em in seen_recent:
+                        continue
+                    seen_recent.add(em)
+                    dir_info = directory_map.get(em) or {}
+                    recent_pool.append(
+                        {
+                            "email": em,
+                            "display_name": dir_info.get("display_name") or "",
+                            "source": "recent",
+                            "last_used_at": slog.sent_at.isoformat() if slog.sent_at else None,
+                        }
+                    )
+                    if len(recent_pool) >= 50:
+                        break
+                if len(recent_pool) >= 50:
+                    break
+
+        def _match_score(item: Dict[str, Any]) -> Tuple[int, str, str]:
+            em = (item.get("email") or "").lower()
+            nm_fold = cls._fold_vi_text(item.get("display_name") or "")
+            if em.startswith(q_folded):
+                rank = 0
+            elif nm_fold.startswith(q_folded):
+                rank = 1
+            elif any(part.startswith(q_folded) for part in nm_fold.split()):
+                rank = 2
+            else:
+                rank = 3
+            return (rank, nm_fold, em)
+
+        if not q_folded:
+            matched_recent = recent_pool[:limit_recent]
+            matched_other: List[Dict[str, Any]] = []
+        else:
+            filtered_recent = [
+                item
+                for item in recent_pool
+                if q_folded in (item.get("email") or "").lower()
+                or q_folded in cls._fold_vi_text(item.get("display_name") or "")
+            ]
+            filtered_recent.sort(key=_match_score)
+            matched_recent = filtered_recent[:limit_recent]
+
+            used_emails = {i["email"] for i in matched_recent}
+            other_candidates: List[Dict[str, Any]] = []
+            for em, entry in directory_map.items():
+                if em in used_emails:
+                    continue
+                nm = entry.get("display_name") or ""
+                if q_folded in em or q_folded in cls._fold_vi_text(nm):
+                    other_candidates.append(
+                        {
+                            "email": em,
+                            "display_name": nm,
+                            "source": entry.get("source") or "directory",
+                            "last_used_at": None,
+                        }
+                    )
+            other_candidates.sort(key=_match_score)
+            matched_other = other_candidates[:limit_other]
+
+        return {
+            "query": q_raw,
+            "recent": matched_recent,
+            "suggestions": matched_other,
+        }
+
+    @classmethod
+    def hide_recipient_suggestion(
+        cls,
+        db: Session,
+        username: str,
+        email: str,
+    ) -> Dict[str, Any]:
+        """Ẩn/xóa một địa chỉ email khỏi danh sách lịch sử gợi ý gần đây của user."""
+        clean_user = (username or "").strip()
+        clean_email = cls._extract_clean_email(email)
+        if not clean_user or not clean_email:
+            return {"status": "IGNORED", "email": email}
+
+        row = db.execute(
+            select(WebmailRecipientHistory).where(
+                WebmailRecipientHistory.username == clean_user,
+                WebmailRecipientHistory.email_address == clean_email,
+            )
+        ).scalar_one_or_none()
+
+        if row:
+            row.is_hidden = True
+        else:
+            db.add(
+                WebmailRecipientHistory(
+                    username=clean_user,
+                    email_address=clean_email,
+                    display_name=None,
+                    use_count=0,
+                    is_hidden=True,
+                    last_used_at=datetime.now(),
+                )
+            )
+        db.commit()
+        return {"status": "HIDDEN", "email": clean_email}

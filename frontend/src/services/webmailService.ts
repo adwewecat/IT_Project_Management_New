@@ -91,6 +91,19 @@ export interface WebmailSentLogItem {
   sent_at_vn: string;
 }
 
+export interface RecipientSuggestionItem {
+  email: string;
+  display_name: string;
+  source: 'recent' | 'inbox' | 'directory' | 'restaurant' | string;
+  last_used_at?: string | null;
+}
+
+export interface RecipientSuggestionsResponse {
+  query: string;
+  recent: RecipientSuggestionItem[];
+  suggestions: RecipientSuggestionItem[];
+}
+
 export const webmailService = {
   // Cấu hình hệ thống
   async getConfig(): Promise<SystemEmailConfig> {
@@ -197,5 +210,19 @@ export const webmailService = {
       params: { limit }
     });
     return res.data;
+  },
+
+  // Gợi ý người nhận To/Cc (10 lịch sử gần nhất + tìm kiếm danh bạ)
+  async getRecipientSuggestions(q = '', limit = 10): Promise<RecipientSuggestionsResponse> {
+    const res = await apiClient.get<RecipientSuggestionsResponse>('/webmail/recipient-suggestions', {
+      params: { q, limit }
+    });
+    return res.data;
+  },
+
+  async hideRecipientSuggestion(email: string): Promise<void> {
+    await apiClient.delete('/webmail/recipient-suggestions', {
+      params: { email }
+    });
   }
 };
