@@ -1342,6 +1342,55 @@ export const mongoService = {
     return res.data;
   },
 
+  getDishKaloGroups: async (host?: string, port: number = 27017): Promise<KaloGroupOption[]> => {
+    const res = await api.get<KaloGroupOption[]>('/mongodb/menu-so-co/kalo-groups', {
+      params: host ? { host, port } : {}
+    });
+    return res.data;
+  },
+
+  executeDishBatchNow: async (payload: DishBatchExecuteNowRequest): Promise<DishBatchExecuteResponse> => {
+    const res = await api.post<DishBatchExecuteResponse>('/mongodb/menu-so-co/dish-batch/execute-now', payload);
+    return res.data;
+  },
+
+  getScheduledDishBatchJobs: async (
+    status?: string,
+    limit: number = 20
+  ): Promise<ScheduledDishJobItem[]> => {
+    const params: any = { limit };
+    if (status) params.status = status;
+    const res = await api.get<ScheduledDishJobItem[]>('/mongodb/menu-so-co/dish-batch/jobs', { params });
+    return res.data;
+  },
+
+  createScheduledDishBatchJob: async (
+    payload: ScheduledDishJobCreateRequest
+  ): Promise<ScheduledDishJobItem> => {
+    const res = await api.post<ScheduledDishJobItem>('/mongodb/menu-so-co/dish-batch/jobs', payload);
+    return res.data;
+  },
+
+  updateScheduledDishBatchJob: async (
+    jobId: number,
+    payload: ScheduledDishJobCreateRequest
+  ): Promise<ScheduledDishJobItem> => {
+    const res = await api.put<ScheduledDishJobItem>(`/mongodb/menu-so-co/dish-batch/jobs/${jobId}`, payload);
+    return res.data;
+  },
+
+  deleteScheduledDishBatchJob: async (jobId: number): Promise<{ success: boolean; message: string }> => {
+    const res = await api.delete<{ success: boolean; message: string }>(
+      `/mongodb/menu-so-co/dish-batch/jobs/${jobId}`
+    );
+    return res.data;
+  },
+
+  runScheduledDishBatchJobNow: async (jobId: number): Promise<ScheduledDishJobItem> => {
+    const res = await api.post<ScheduledDishJobItem>(`/mongodb/menu-so-co/dish-batch/jobs/${jobId}/run-now`);
+    return res.data;
+  },
+
   checkSingleDishImage: async (payload: {
     raw_path: string;
     dish_name?: string;
@@ -2384,6 +2433,8 @@ export interface DishMenuItem {
   is_so: boolean;
   is_co: boolean;
   co_kalo?: number | null;
+  co_kalo_group_code?: string | null;
+  co_kalo_group_name?: string | null;
 }
 
 export interface LoadMenuItemsRequest {
@@ -2909,4 +2960,98 @@ export interface CoSoKdsDeviceFleetResponse {
   devices: CoSoKdsDeviceItem[];
   official_versions: Record<string, string>;
   message: string;
+}
+
+export interface KaloGroupOption {
+  code: string;
+  name: string;
+  maxKalo?: number | null;
+}
+
+export interface DishBatchTargetItem {
+  code?: string;
+  sap_code?: string;
+  rk7_code?: string;
+  name?: string;
+  override_fields?: Record<string, any>;
+}
+
+export interface DishBatchFieldUpdates {
+  kaloGroupCode?: string | null;
+  kalo?: number | null;
+  maxDishOnSession?: number | null;
+  maxDishToKit?: number | null;
+  hiddenIconChooseItem?: number | null;
+  numberOfPeopleEat?: number | null;
+  noteQuantitative?: string | number | null;
+  note?: string | null;
+  ensureGroupKalo?: boolean;
+}
+
+export interface DishBatchTargetRestaurantItem extends BatchTargetRestaurantItem {
+  brand?: string;
+}
+
+export interface DishBatchRestaurantResult {
+  restaurant_name: string;
+  ip: string;
+  sap_code?: string;
+  rk7_code?: string;
+  brand?: string;
+  success: boolean;
+  matched_dishes: number;
+  updated_dishes: number;
+  already_synced_dishes: number;
+  not_found_codes: string[];
+  message: string;
+  error?: string | null;
+}
+
+export interface DishBatchExecuteNowRequest {
+  job_title?: string;
+  mode?: 'update_existing' | 'per_row_override';
+  target_restaurants: DishBatchTargetRestaurantItem[];
+  dish_targets: DishBatchTargetItem[];
+  field_updates: DishBatchFieldUpdates;
+}
+
+export interface DishBatchExecuteResponse {
+  success: boolean;
+  message: string;
+  job_id?: number | null;
+  total_restaurants: number;
+  success_count: number;
+  failed_count: number;
+  total_matched_dishes: number;
+  total_updated_dishes: number;
+  details: DishBatchRestaurantResult[];
+}
+
+export interface ScheduledDishJobCreateRequest {
+  job_title: string;
+  run_date: string;
+  run_time: string;
+  mode: 'update_existing' | 'per_row_override';
+  target_restaurants: DishBatchTargetRestaurantItem[];
+  dish_targets: DishBatchTargetItem[];
+  field_updates: DishBatchFieldUpdates;
+}
+
+export interface ScheduledDishJobItem {
+  id: number;
+  job_title: string;
+  run_date: string;
+  run_time: string;
+  mode: string;
+  target_restaurants: DishBatchTargetRestaurantItem[];
+  dish_targets: DishBatchTargetItem[];
+  field_updates: Record<string, any>;
+  status: string;
+  total_restaurants: number;
+  success_count: number;
+  failed_count: number;
+  result_summary?: DishBatchRestaurantResult[] | null;
+  created_by?: string | null;
+  created_at?: string | null;
+  executed_at?: string | null;
 }

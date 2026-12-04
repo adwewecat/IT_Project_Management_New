@@ -70,6 +70,7 @@ import asyncio
 from app.services.pim_service import pim_schedule_worker
 from app.services.job_scheduler_service import job_schedule_worker
 from app.services.mongodb_service import param_schedule_worker
+from app.services.dish_batch_service import dish_batch_schedule_worker
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -89,6 +90,7 @@ async def lifespan(app: FastAPI):
         from app.models.software_version import SoftwareVersion
         from app.models.standard_app_param import StandardAppParam
         from app.models.scheduled_param_job import ScheduledParamPushJob
+        from app.models.scheduled_dish_job import ScheduledDishUpdateJob
         from app.models.violation import StaffLeaveLog, StaffLeaveType
         from app.models.agent_multitask import (
             AgentMultitaskConfig,
@@ -126,6 +128,7 @@ async def lifespan(app: FastAPI):
             SoftwareVersion.__table__,
             StandardAppParam.__table__,
             ScheduledParamPushJob.__table__,
+            ScheduledDishUpdateJob.__table__,
             StaffLeaveLog.__table__,
             StaffLeaveType.__table__,
             AgentMultitaskConfig.__table__,
@@ -801,6 +804,7 @@ async def lifespan(app: FastAPI):
     pim_task = asyncio.create_task(pim_schedule_worker(stop_event))
     job_task = asyncio.create_task(job_schedule_worker(stop_event))
     param_task = asyncio.create_task(param_schedule_worker(stop_event))
+    dish_batch_task = asyncio.create_task(dish_batch_schedule_worker(stop_event))
 
     # Tự động khởi động tiến trình quét cuộc gọi 3CX Windows Desktop
     try:
@@ -820,7 +824,7 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
     try:
-        await asyncio.wait_for(asyncio.gather(pim_task, job_task, param_task, return_exceptions=True), timeout=5.0)
+        await asyncio.wait_for(asyncio.gather(pim_task, job_task, param_task, dish_batch_task, return_exceptions=True), timeout=5.0)
     except Exception:
         pass
 

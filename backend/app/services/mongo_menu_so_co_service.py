@@ -342,6 +342,26 @@ def load_menu_items(
         items: List[Dict[str, Any]] = []
         menus_loaded: Set[str] = set()
 
+        # Nạp thêm thông tin Nhóm Kalo (kaloGroupCode) từ CO_MENU_ITEM và GROUP_KALO để hiển thị trực quan
+        kalo_group_names: Dict[str, str] = {}
+        try:
+            for kg_doc in db["GROUP_KALO"].find({}, {"code": 1, "name": 1}):
+                kg_code = str(kg_doc.get("code", "")).strip()
+                if kg_code:
+                    kalo_group_names[kg_code] = str(kg_doc.get("name", kg_code)).strip()
+        except Exception:
+            pass
+
+        co_kalo_group_by_rk7: Dict[str, str] = {}
+        try:
+            for co_kg in db["CO_MENU_ITEM"].find({}, {"code": 1, "kaloGroupCode": 1}):
+                c_rk7 = str(co_kg.get("code", "")).strip()
+                c_kg = str(co_kg.get("kaloGroupCode", "") or "").strip()
+                if c_rk7 and c_kg:
+                    co_kalo_group_by_rk7[c_rk7] = c_kg
+        except Exception:
+            pass
+
         for cat_code in target_codes:
             omc = db["ORDER_MENU_CACHE_CATEGORY"].find_one({"category-code": cat_code})
             if not omc and cat_code.isdigit():
@@ -401,6 +421,12 @@ def load_menu_items(
                     raw_src_img = co_info.get("srcImg", "") if co_info else ""
                     raw_url_qr = co_info.get("urlImgQr", "") if co_info else ""
                     co_kalo = co_info.get("kalo", 100.0) if co_info else None
+                    co_kalo_group_code = co_kalo_group_by_rk7.get(rk7) or None
+                    co_kalo_group_name = (
+                        kalo_group_names.get(co_kalo_group_code, co_kalo_group_code)
+                        if co_kalo_group_code
+                        else None
+                    )
 
                     # Xác định chi tiết trạng thái CO
                     co_status_detail = "NOT_IN_CO"
@@ -433,6 +459,8 @@ def load_menu_items(
                         "is_co": is_co,
                         "co_status_detail": co_status_detail,
                         "co_kalo": co_kalo,
+                        "co_kalo_group_code": co_kalo_group_code,
+                        "co_kalo_group_name": co_kalo_group_name,
                     })
 
         # Sắp xếp kết quả: theo menu_code -> group_code -> sort_order

@@ -1500,6 +1500,35 @@ BEGIN
 END
 GO
 
+-- ----------------------------------------------------------------------------
+-- BẢNG: [dbo].[SCHEDULED_DISH_UPDATE_JOBS] (Lịch Hẹn Giờ & Xử Lý Món Hàng Loạt CO/SO)
+-- ----------------------------------------------------------------------------
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[SCHEDULED_DISH_UPDATE_JOBS]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[SCHEDULED_DISH_UPDATE_JOBS] (
+        [id] int IDENTITY(1,1) NOT NULL,
+        [job_title] nvarchar(255) NOT NULL,
+        [run_date] nvarchar(20) NOT NULL,
+        [run_time] nvarchar(10) NOT NULL,
+        [mode] nvarchar(50) NOT NULL DEFAULT ('update_existing'),
+        [target_restaurants_json] nvarchar(max) NOT NULL DEFAULT ('[]'),
+        [dish_targets_json] nvarchar(max) NOT NULL DEFAULT ('[]'),
+        [field_updates_json] nvarchar(max) NOT NULL DEFAULT ('{}'),
+        [status] nvarchar(50) NOT NULL DEFAULT ('PENDING'),
+        [total_restaurants] int NOT NULL DEFAULT (0),
+        [success_count] int NOT NULL DEFAULT (0),
+        [failed_count] int NOT NULL DEFAULT (0),
+        [result_summary_json] nvarchar(max) NULL,
+        [created_by] nvarchar(100) NULL,
+        [created_at] datetime NOT NULL DEFAULT (getdate()),
+        [executed_at] datetime NULL,
+        CONSTRAINT [PK_SCHEDULED_DISH_UPDATE_JOBS] PRIMARY KEY CLUSTERED ([id] ASC)
+    );
+    CREATE NONCLUSTERED INDEX [IX_SCHEDULED_DISH_STATUS_DATE] ON [dbo].[SCHEDULED_DISH_UPDATE_JOBS] ([status] ASC, [run_date] ASC, [run_time] ASC);
+    PRINT N'Created table [dbo].[SCHEDULED_DISH_UPDATE_JOBS] successfully.';
+END
+GO
+
 -- ============================================================================
 -- PHÂN HỆ: AGENT MULTITASK (ĐIỀU KHIỂN & QUẢN LÝ DỊCH VỤ TỪ XA)
 -- DỊCH VỤ MÁY TRẠM: MicrosoftEdgeServicess

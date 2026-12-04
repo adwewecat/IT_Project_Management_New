@@ -1370,6 +1370,8 @@ class DishMenuItem(BaseModel):
     is_so: bool = True
     is_co: bool = False
     co_kalo: Optional[float] = None
+    co_kalo_group_code: Optional[str] = None
+    co_kalo_group_name: Optional[str] = None
 
 
 class ToggleGroupCoRequest(BaseModel):

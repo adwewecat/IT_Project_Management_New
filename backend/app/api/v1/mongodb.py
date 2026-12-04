@@ -2614,6 +2614,160 @@ def direct_sync_restaurant_menu(
         )
 
 
+# ==========================================================================
+# XỬ LÝ MÓN HÀNG LOẠT & LỊCH HẸN GIỜ CẬP NHẬT CO_MENU_ITEM (NHÓM KALO...)
+# ==========================================================================
+from app.services.dish_batch_service import DishBatchService, get_kalo_groups as fetch_kalo_groups
+from app.schemas.dish_batch import (
+    KaloGroupOption,
+    DishBatchExecuteNowRequest,
+    DishBatchExecuteResponse,
+    ScheduledDishJobItem,
+    ScheduledDishJobCreateRequest,
+)
+
+
+@router.get("/menu-so-co/kalo-groups", response_model=List[KaloGroupOption])
+def get_dish_kalo_groups(
+    host: Optional[str] = Query(None, description="IP MongoDB nhà hàng (tùy chọn)"),
+    port: int = Query(27017),
+    current_user: UserInfo = Depends(require_app_or_admin),
+):
+    """Lấy danh sách Nhóm Kalo chuẩn (VD: P - Protein, R - Rau, TB - Tinh bột)."""
+    try:
+        return fetch_kalo_groups(host=host, port=port)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi lấy danh sách Nhóm Kalo: {str(e)}",
+        )
+
+
+@router.post("/menu-so-co/dish-batch/execute-now", response_model=DishBatchExecuteResponse)
+def execute_dish_batch_now(
+    payload: DishBatchExecuteNowRequest,
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(require_app_or_admin),
+):
+    """Thực thi cập nhật thông số món hàng loạt ngay lập tức xuống các nhà hàng đã chọn."""
+    try:
+        return DishBatchService.execute_now(db=db, current_user=current_user, payload=payload)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi xử lý món hàng loạt: {str(e)}",
+        )
+
+
+@router.get("/menu-so-co/dish-batch/jobs", response_model=List[ScheduledDishJobItem])
+def get_scheduled_dish_batch_jobs(
+    status: Optional[str] = Query(None, description="Lọc theo trạng thái: PENDING, RUNNING, COMPLETED, FAILED"),
+    limit: Optional[int] = Query(20, description="Giới hạn số bản ghi hiển thị"),
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(require_app_or_admin),
+):
+    """Lấy danh sách các phiên xử lý món hàng loạt (hẹn giờ & lịch sử chạy)."""
+    try:
+        return DishBatchService.get_scheduled_dish_jobs(db=db, status=status, limit=limit)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi lấy danh sách lịch xử lý món: {str(e)}",
+        )
+
+
+@router.post("/menu-so-co/dish-batch/jobs", response_model=ScheduledDishJobItem)
+def create_scheduled_dish_batch_job(
+    payload: ScheduledDishJobCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(require_app_or_admin),
+):
+    """Tạo mới lịch hẹn giờ xử lý món hàng loạt xuống nhiều nhà hàng."""
+    try:
+        return DishBatchService.create_scheduled_dish_job(
+            db=db,
+            current_user=current_user,
+            payload=payload,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi tạo lịch hẹn giờ xử lý món: {str(e)}",
+        )
+
+
+@router.put("/menu-so-co/dish-batch/jobs/{job_id}", response_model=ScheduledDishJobItem)
+def update_scheduled_dish_batch_job(
+    job_id: int,
+    payload: ScheduledDishJobCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(require_app_or_admin),
+):
+    """Cập nhật lịch hẹn xử lý món hàng loạt đang ở trạng thái PENDING."""
+    try:
+        return DishBatchService.update_scheduled_dish_job(
+            db=db,
+            current_user=current_user,
+            job_id=job_id,
+            payload=payload,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi cập nhật lịch #{job_id}: {str(e)}",
+        )
+
+
+@router.delete("/menu-so-co/dish-batch/jobs/{job_id}")
+def delete_scheduled_dish_batch_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(require_app_or_admin),
+):
+    """Xóa hoặc hủy lịch hẹn xử lý món hàng loạt."""
+    try:
+        return DishBatchService.delete_scheduled_dish_job(
+            db=db,
+            current_user=current_user,
+            job_id=job_id,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi xóa lịch #{job_id}: {str(e)}",
+        )
+
+
+@router.post("/menu-so-co/dish-batch/jobs/{job_id}/run-now", response_model=ScheduledDishJobItem)
+def run_scheduled_dish_batch_job_now(
+    job_id: int,
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(require_app_or_admin),
+):
+    """Chạy ngay lập tức lịch hẹn xử lý món hàng loạt đã cấu hình."""
+    try:
+        return DishBatchService.run_scheduled_dish_job_now(
+            db=db,
+            current_user=current_user,
+            job_id=job_id,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi khi chạy ngay lịch #{job_id}: {str(e)}",
+        )
+
+
 
 
 

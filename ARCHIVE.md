@@ -5,6 +5,11 @@
 
 <!-- Archived entries go below, newest archived at top -->
 
+- **[2026-11-19] Sửa triệt để lỗi dán (Copy/Paste) nội dung từ Outlook/Word vào trình Soạn Email (`WebmailComposeModal.tsx`)**
+  - **Root Cause:** `handleEditorPaste` kiểm tra `hasTsvData = textData.includes('\t') && (textData.includes('\n') || textData.includes('\r'))`. Khi copy email có danh sách bullet từ Outlook (`•\tPhụ thu 10%...`), `text/plain` chứa `\t` khiến hàm nhận nhầm toàn bộ email thành bảng TSV, rơi vào `tsvToHtmlTable(textData)` rồi dựng thành bảng 2 cột có viền và xóa sạch định dạng gốc (in đậm, highlight vàng, dòng trống, dấu bullet). Đồng thời trường hợp có bảng kèm văn bản cũng bị `sanitizeSpreadsheetHtml` cắt bỏ hết văn bản ngoài bảng.
+  - **Done:** Tách helper [webmailPaste.ts](file:///d:/LAPTRINH/IT_Project_Management_New/frontend/src/utils/webmailPaste.ts) với `isGenuineTsv`, `isPureTableHtml`, `isImageOnlyHtml`, `sanitizeRichEmailHtml` và `resolveEditorPaste`; cập nhật `WebmailComposeModal.tsx` gọi `resolveEditorPaste`. Giữ nguyên 100% đoạn văn bản, dòng trống (`<o:p>`), highlight vàng, bullet `MsoListParagraph` (`•`), hỗn hợp văn bản + bảng, trong khi vẫn giữ nguyên cơ chế dán bảng Excel/Google Sheets, plain TSV nhiều dòng, ảnh chụp màn hình và đính kèm file từ Explorer.
+  - **Verification:** `cmd /c "npm run build"` exit 0 (`dist/web.config` True), Playwright live UI paste test trên `/webmail` (`WebmailComposeModal`): kiểm thử cả 4 kịch bản (Outlook email có bullet `•\t` + highlight vàng → `tables: 0, hasBullet: true, hasHighlight: true, hasBr: true`; email hỗn hợp văn bản + bảng → giữ đủ lời chào + bảng + lời kết; Excel `Excel.Sheet` → bảng có viền; plain TSV → bảng sạch).
+
 - **[2026-11-19] Bổ sung tính năng Chỉnh Sửa Lịch Hẹn Giờ Đẩy Param Chưa Chạy (`PENDING`)**
   - **Done:** Tách helper backend/frontend và bổ sung API `PUT /api/v1/mongodb/scheduled-param-jobs/{job_id}` cùng chế độ sửa cho dòng `PENDING` trong `MongoDbParamManagementTask.tsx`.
   - **Verification:** `4 passed` (`pytest tests/test_scheduled_param_job_edit.py`), `cmd /c "npm run build"` exit 0, Playwright MCP verified `0` console errors.

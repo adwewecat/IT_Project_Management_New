@@ -4806,3 +4806,18 @@ estaurantService.ts: Cập nhật nút tải scrcpy.zip (~11MB) kèm nhãn ⚡ B
   - Dropdown gợi ý To/Cc dùng chung cho cả Soạn Thư Mới lẫn Trả Lời / Chuyển Tiếp (avatar, tên, email, nút `×` xóa, phím mũi tên/`Enter`/`Tab`, `Esc` LIFO chỉ đóng dropdown).
 - **Kiểm thử:** `pytest tests/test_webmail_recipient_suggestions.py -v` (`4/4 passed`), `compileall -q app` ✓, `from app.main import app` `>>> PASSED 100%` ✓, `cmd /c "npm run build"` exit `0` (`dist/web.config` `True`), Playwright `/webmail` `0` console errors.
 - **Sửa lỗi [2026-12-04] (`EmailRecipientInput.tsx`):** Chuyển `handleSelectSuggestion` sang `onClick` + cờ `suppressNextOpenRef` để đóng dứt điểm dropdown sau khi chọn (tránh `focus()`/`click-through` mở lại) và dùng `extractCompletedEmails(value)` loại bỏ mọi email hoàn chỉnh đã có trong ô khỏi danh sách gợi ý bất kể vị trí con trỏ.
+
+
+---
+
+### [2026-12-04] XỬ LÝ MÓN HÀNG LOẠT & LỊCH HẸN GIỜ (NHÓM KALO = PROTEIN) TRONG CHECK & XỬ LÝ CO, SO
+- **Kiểm tra MongoDB thực tế đa thương hiệu (`5003 / 4350 Manwah`, `4334 Sumo`, `4941 Gogi`):**
+  - `G_ORDER.GROUP_KALO`: chứa bảng mã nhóm Kalo `{code: 'P', name: 'Protein', maxKalo: 400}`, `{code: 'R', name: 'Rau', maxKalo: 400}`, `{code: 'TB', name: 'Tinh bột', maxKalo: 400}`...
+  - `G_ORDER.CO_MENU_ITEM`: lưu mã nhóm ở trường **`kaloGroupCode`** (`'P'`), không phải `caloGroup`; kèm `coMenuItemDetails[].kalo`, `maxDishOnSession`, `maxDishToKit`, `hiddenIconChooseItem`, `numberOfPeopleEat`, `noteQuantitative`, `note`.
+- **Database & DDL (`backend/app/main.py` lifespan + `Script/Full_SCRIPT_SQL_TABLE.sql` + SQL Server local & `.25`):**
+  - Thêm bảng `dbo.SCHEDULED_DISH_UPDATE_JOBS` kèm index `IX_SCHEDULED_DISH_STATUS_DATE`.
+- **Backend:**
+  - `models/scheduled_dish_job.py`, `schemas/dish_batch.py`, `services/dish_batch_service.py` (gồm `dish_batch_schedule_worker`), `api/v1/mongodb.py` (`/menu-so-co/kalo-groups`, `/menu-so-co/dish-batch/execute-now`, `/menu-so-co/dish-batch/jobs*`), và làm giàu `load_menu_items` (`co_kalo_group_code`, `co_kalo_group_name`).
+- **Frontend:**
+  - `components/app/DishBatchScheduleModal.tsx`, `services/mongoService.ts`, `pages/app/ManageMenuSoCoTask.tsx`: gỡ 3 nút & modal cũ (`Check Lỗi Xung Đột`, `+ Thêm Món Hàng Loạt (Sheets)`, `Không Gian Trung Gian`), thêm nút **`Xử Lý Món Hàng Loạt`** hỗ trợ chạy ngay hoặc lên lịch hẹn giờ đa thương hiệu (mặc định sẵn `Nhóm Kalo = P / Protein` + các trường mở rộng `CO_MENU_ITEM`).
+- **Kiểm thử:** `pytest tests/test_dish_batch_jobs.py -v` (`5/5 passed` kèm AST Python 3.10 & không BOM), `compileall -q app` ✓, `from app.main import app` `>>> PASSED 100%` ✓, `cmd /c "npm run build"` exit `0` (`dist/web.config` `True`), Playwright `/app/mongo-analysis` xác nhận gỡ sạch 3 nút cũ & lưu/xóa lịch `Xử Lý Món Hàng Loạt` thành công.
