@@ -2565,10 +2565,10 @@ export const PimPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Lựa chọn Trạng Thái SO */}
+            {/* Lựa chọn Thêm Món trên SO */}
             <div>
               <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', display: 'block', marginBottom: '8px' }}>
-                2. Trạng Thái SO *
+                2. Thêm Món trên SO
               </label>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <button
