@@ -51,6 +51,7 @@ export const pimService = {
       ghi_chu?: string;
       ghi_chu_images?: string;
       ghi_chu_files?: string;
+      ma_sap_list?: string;
     }
   ): Promise<PIMRequest> {
     const res = await apiClient.put<PIMRequest>(`/pim/${pimId}/status`, data);

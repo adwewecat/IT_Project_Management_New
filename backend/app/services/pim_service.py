@@ -786,7 +786,8 @@ def get_pending_requests(
             PIMRequest.chuoi.like(term),
             PIMRequest.ten_menu.like(term),
             PIMRequest.mo_ta.like(term),
-            PIMRequest.ghi_chu.like(term)
+            PIMRequest.ghi_chu.like(term),
+            PIMRequest.ma_sap_list.like(term)
         ))
 
     query = query.order_by(desc(PIMRequest.thoi_gian_thuc_hien), desc(PIMRequest.ngay_insert))
@@ -840,7 +841,8 @@ def get_completed_requests(
             PIMRequest.chuoi.like(term),
             PIMRequest.ten_menu.like(term),
             PIMRequest.mo_ta.like(term),
-            PIMRequest.ghi_chu.like(term)
+            PIMRequest.ghi_chu.like(term),
+            PIMRequest.ma_sap_list.like(term)
         ))
 
     query = query.order_by(desc(PIMRequest.thoi_gian_hoan_thanh), desc(PIMRequest.thoi_gian_update)).limit(limit)
@@ -961,6 +963,7 @@ def export_pim_excel(
         "Thời Gian Cập Nhật",
         "Người Hoàn Thành",
         "Thời Gian Hoàn Thành",
+        "Danh Sách Mã SAP",
         "Ghi Chú Vấn Đề",
         "Link Yêu Cầu"
     ]
@@ -996,6 +999,7 @@ def export_pim_excel(
             fmt_dt(r.thoi_gian_update),
             r.user_hoan_thanh or "",
             fmt_dt(r.thoi_gian_hoan_thanh),
+            r.ma_sap_list or "",
             r.ghi_chu or "",
             r.link_yeu_cau or ""
         ]
@@ -1126,6 +1130,12 @@ def update_request_status(
         if (req.ghi_chu_files or "").strip() != new_gcf:
             req.ghi_chu_files = new_gcf
             log_actions.append("Cập nhật file đính kèm bằng chứng")
+
+    if status_update.ma_sap_list is not None:
+        new_sap = status_update.ma_sap_list.strip()
+        if (req.ma_sap_list or "").strip() != new_sap:
+            req.ma_sap_list = new_sap
+            log_actions.append("Cập nhật danh sách mã SAP")
 
     if log_actions:
         req.user_update = current_username

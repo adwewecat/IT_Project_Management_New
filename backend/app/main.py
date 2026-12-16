@@ -635,7 +635,7 @@ async def lifespan(app: FastAPI):
                 _c.execute(text("ALTER TABLE dbo.PIM ADD hinh_anh_setup NVARCHAR(MAX) NULL"))
                 _c.commit()
                 logger.info("Đã tự động bổ sung cột hinh_anh_setup vào bảng PIM.")
-            for _pim_col in ("ghi_chu", "ghi_chu_images", "ghi_chu_files"):
+            for _pim_col in ("ghi_chu", "ghi_chu_images", "ghi_chu_files", "ma_sap_list"):
                 _has_pim_col = _c.execute(
                     text("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PIM' AND COLUMN_NAME=:col"),
                     {"col": _pim_col},

@@ -22,6 +22,7 @@ class PIMRequestBase(BaseModel):
     ghi_chu: Optional[str] = None
     ghi_chu_images: Optional[str] = None
     ghi_chu_files: Optional[str] = None
+    ma_sap_list: Optional[str] = None
 
 
 class PIMRequestOut(PIMRequestBase):
@@ -40,6 +41,7 @@ class PIMStatusUpdate(BaseModel):
     ghi_chu: Optional[str] = None
     ghi_chu_images: Optional[str] = None
     ghi_chu_files: Optional[str] = None
+    ma_sap_list: Optional[str] = None
 
 
 class PIMAssignUpdate(BaseModel):

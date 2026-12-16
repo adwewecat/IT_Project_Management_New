@@ -29,6 +29,7 @@ class PIMRequest(Base):
     ghi_chu: Mapped[Optional[str]] = mapped_column(UnicodeText, nullable=True)
     ghi_chu_images: Mapped[Optional[str]] = mapped_column(UnicodeText, nullable=True)
     ghi_chu_files: Mapped[Optional[str]] = mapped_column(UnicodeText, nullable=True)
+    ma_sap_list: Mapped[Optional[str]] = mapped_column(UnicodeText, nullable=True)
 
 
 class PIMUserThucHien(Base):

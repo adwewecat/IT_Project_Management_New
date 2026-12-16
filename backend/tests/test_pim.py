@@ -89,16 +89,22 @@ def test_pim_note_evidence_update_and_search():
                 ghi_chu="Thiếu mã SAP món lẩu bò",
                 ghi_chu_images=json.dumps(["/uploads/pim/notes/test_img.png"]),
                 ghi_chu_files=json.dumps([{"name": "bang_chung.xlsx", "url": "/uploads/pim/notes/test.xlsx", "size": 2048}]),
+                ma_sap_list="60002044, 60000848",
             ),
             current_username="tester",
         )
         assert updated.ghi_chu == "Thiếu mã SAP món lẩu bò"
         assert "/uploads/pim/notes/test_img.png" in (updated.ghi_chu_images or "")
         assert "bang_chung.xlsx" in (updated.ghi_chu_files or "")
+        assert updated.ma_sap_list == "60002044, 60000848"
 
         found = pim_service.get_pending_requests(db=db, search="Thiếu mã SAP")
         assert len(found) == 1
         assert found[0].id_yeu_cau == "999001"
+
+        found_by_sap = pim_service.get_pending_requests(db=db, search="60002044")
+        assert len(found_by_sap) == 1
+        assert found_by_sap[0].id_yeu_cau == "999001"
 
         logs = db.query(PIMLog).filter(PIMLog.id_yeu_cau == "999001").all()
         assert len(logs) == 1

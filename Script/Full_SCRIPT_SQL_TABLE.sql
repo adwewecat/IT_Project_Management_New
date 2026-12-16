@@ -675,6 +675,7 @@ BEGIN
         [ghi_chu] nvarchar(max) NULL,
         [ghi_chu_images] nvarchar(max) NULL,
         [ghi_chu_files] nvarchar(max) NULL,
+        [ma_sap_list] nvarchar(max) NULL,
         CONSTRAINT [PK_PIM] PRIMARY KEY CLUSTERED ([id] ASC)
     );
     PRINT N'Created table [dbo].[PIM] successfully.';

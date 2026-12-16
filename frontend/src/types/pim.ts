@@ -25,6 +25,7 @@ export interface PIMRequest {
   ghi_chu?: string | null;
   ghi_chu_images?: string | null;
   ghi_chu_files?: string | null;
+  ma_sap_list?: string | null;
 }
 
 export interface PIMUserThucHien {

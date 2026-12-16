@@ -131,6 +131,7 @@ export const PimPage: React.FC = () => {
   const [modalGhiChu, setModalGhiChu] = useState<string>('');
   const [modalNoteImages, setModalNoteImages] = useState<string[]>([]);
   const [modalNoteFiles, setModalNoteFiles] = useState<PIMNoteFileAttachment[]>([]);
+  const [modalMaSapList, setModalMaSapList] = useState<string>('');
   const [isUploadingNoteImages, setIsUploadingNoteImages] = useState<boolean>(false);
   const [isUploadingNoteFiles, setIsUploadingNoteFiles] = useState<boolean>(false);
   const [previewImages, setPreviewImages] = useState<string[]>([]);
@@ -345,96 +346,14 @@ export const PimPage: React.FC = () => {
     );
   };
 
-  // Hiển thị ô Ghi chú vấn đề & bằng chứng (Ảnh note + File đính kèm) dùng chung cho cả 2 bảng PIM
-  const renderNoteEvidenceCell = (item: PIMRequest) => {
-    const noteText = (item.ghi_chu || '').trim();
-    const noteImgs = parseSetupImages(item.ghi_chu_images);
-    const noteFiles = parseNoteFiles(item.ghi_chu_files);
-
-    if (!noteText && noteImgs.length === 0 && noteFiles.length === 0) {
-      return <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>—</span>;
-    }
-
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '230px' }}>
-        {noteText && (
-          <div
-            style={{
-              fontSize: '11.5px',
-              lineHeight: 1.35,
-              color: '#92400E',
-              backgroundColor: '#FFFBEB',
-              border: '1px solid #FDE68A',
-              borderRadius: '4px',
-              padding: '3px 7px',
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              wordBreak: 'break-word',
-            }}
-            title={noteText}
-          >
-            <AlertCircle size={11} style={{ display: 'inline', marginRight: '4px', verticalAlign: '-1px', color: '#D97706' }} />
-            {noteText}
-          </div>
-        )}
-        {(noteImgs.length > 0 || noteFiles.length > 0) && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-            {noteImgs.length > 0 && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleOpenImagePreview(
-                    noteImgs,
-                    0,
-                    `Bằng chứng note #${item.id_yeu_cau}${item.chuoi ? ` - ${item.chuoi}` : ''}`
-                  );
-                }}
-                title="Bấm để xem & copy ảnh bằng chứng note"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '3px',
-                  padding: '2px 6px',
-                  borderRadius: '4px',
-                  backgroundColor: '#FEF2F2',
-                  color: '#B91C1C',
-                  border: '1px solid #FECACA',
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
-              >
-                <Image size={11} />
-                <span>Ảnh note ({noteImgs.length})</span>
-              </button>
-            )}
-            {noteFiles.length > 0 && (
-              <span
-                title={noteFiles.map(f => f.name).join(', ')}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '3px',
-                  padding: '2px 6px',
-                  borderRadius: '4px',
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
-                  border: '1px solid #BFDBFE',
-                  fontSize: '10.5px',
-                  fontWeight: 700
-                }}
-              >
-                <Paperclip size={11} />
-                <span>File ({noteFiles.length})</span>
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-    );
+  // Phân tích danh sách mã SAP từ chuỗi nhập/dán (phân tách bởi xuống dòng, dấu phẩy, chấm phẩy, khoảng trắng)
+  const parseSapCodes = (raw?: string | null): string[] => {
+    if (!raw || !raw.trim()) return [];
+    const tokens = raw
+      .split(/[\r\n,;\t\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return Array.from(new Set(tokens));
   };
 
   // Helper date formatter
@@ -997,6 +916,7 @@ export const PimPage: React.FC = () => {
     setModalGhiChu(item.ghi_chu || '');
     setModalNoteImages(parseSetupImages(item.ghi_chu_images));
     setModalNoteFiles(parseNoteFiles(item.ghi_chu_files));
+    setModalMaSapList(item.ma_sap_list || '');
     setStatusModalOpen(true);
   };
 
@@ -1008,6 +928,7 @@ export const PimPage: React.FC = () => {
       if (isAdmin && modalAssignee && modalAssignee !== (selectedRequestForStatus.user_thuc_hien || '')) {
         await pimService.assignRequestUser(selectedRequestForStatus.id, modalAssignee);
       }
+      const normalizedSapCodes = parseSapCodes(modalMaSapList);
       await pimService.updateRequestStatus(selectedRequestForStatus.id, {
         trang_thai_thuc_hien: modalTrangThai,
         so: modalSO,
@@ -1016,6 +937,7 @@ export const PimPage: React.FC = () => {
         ghi_chu: modalGhiChu.trim(),
         ghi_chu_images: modalNoteImages.length > 0 ? JSON.stringify(modalNoteImages) : '',
         ghi_chu_files: modalNoteFiles.length > 0 ? JSON.stringify(modalNoteFiles) : '',
+        ma_sap_list: normalizedSapCodes.length > 0 ? normalizedSapCodes.join(', ') : '',
       });
       setSuccessMessage(`Đã cập nhật trạng thái yêu cầu #${selectedRequestForStatus.id_yeu_cau} thành công!`);
       setStatusModalOpen(false);
@@ -1363,7 +1285,7 @@ export const PimPage: React.FC = () => {
               />
               <Input
                 label="Tìm kiếm nhanh"
-                placeholder="ID yêu cầu, chuỗi, mô tả..."
+                placeholder="ID yêu cầu, chuỗi, mô tả, mã SAP..."
                 leftIcon={<Search size={16} />}
                 value={pendingFilters.search || ''}
                 onChange={(e) => setPendingFilters(prev => ({ ...prev, search: e.target.value }))}
@@ -1429,7 +1351,7 @@ export const PimPage: React.FC = () => {
             >
               <table
                 ref={pendingTableRef}
-                style={{ width: '100%', minWidth: '1100px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}
+                style={{ width: '100%', minWidth: '900px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}
               >
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)' }}>
@@ -1440,17 +1362,13 @@ export const PimPage: React.FC = () => {
                     <th style={{ padding: '12px 14px', fontWeight: 600, minWidth: '150px' }}>Thời gian PD gửi tới IT</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '80px', textAlign: 'center' }}>Link PIM</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '140px' }}>Người Thực Hiện</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, width: '120px', textAlign: 'center' }}>Trạng Thái</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, width: '100px', textAlign: 'center' }}>SO</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, width: '110px', textAlign: 'center' }}>Gửi Mail NH</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, minWidth: '175px' }}>Ghi Chú Vấn Đề</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '130px' }}>Ngày Nhận</th>
                   </tr>
                 </thead>
                 <tbody>
                   {isLoading ? (
                     <tr>
-                      <td colSpan={12} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                           <span
                             style={{
@@ -1469,7 +1387,7 @@ export const PimPage: React.FC = () => {
                     </tr>
                   ) : pendingRequests.length === 0 ? (
                     <tr>
-                      <td colSpan={12} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         Không có yêu cầu PIM nào chưa hoàn thành theo bộ lọc.
                       </td>
                     </tr>
@@ -1593,42 +1511,6 @@ export const PimPage: React.FC = () => {
                             )}
                           </div>
                         </td>
-                        <td style={{ padding: '10px 14px', textAlign: 'center' }}>
-                          {item.trang_thai_thuc_hien === 'hoàn thành' ? (
-                            <Badge variant="success" icon={<Check size={12} />}>
-                              HT
-                            </Badge>
-                          ) : (
-                            <Badge variant="warning" icon={<Clock size={12} />}>
-                              Chưa HT
-                            </Badge>
-                          )}
-                        </td>
-                        <td style={{ padding: '10px 14px', textAlign: 'center' }}>
-                          {item.so === 'hoàn thành' ? (
-                            <Badge variant="success" icon={<Check size={12} />}>
-                              HT
-                            </Badge>
-                          ) : (
-                            <Badge variant="warning" icon={<Clock size={12} />}>
-                              Chưa HT
-                            </Badge>
-                          )}
-                        </td>
-                        <td style={{ padding: '10px 14px', textAlign: 'center' }}>
-                          {item.gui_mail === 'hoàn thành' ? (
-                            <Badge variant="success" icon={<Check size={12} />}>
-                              HT
-                            </Badge>
-                          ) : (
-                            <Badge variant="warning" icon={<Clock size={12} />}>
-                              Chưa HT
-                            </Badge>
-                          )}
-                        </td>
-                        <td style={{ padding: '10px 14px' }}>
-                          {renderNoteEvidenceCell(item)}
-                        </td>
                         <td style={{ padding: '10px 14px', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
                           {formatDateTime(item.ngay_insert)}
                         </td>
@@ -1677,7 +1559,7 @@ export const PimPage: React.FC = () => {
               />
               <Input
                 label="Tìm kiếm nhanh"
-                placeholder="ID, chuỗi, mô tả..."
+                placeholder="ID, chuỗi, mô tả, mã SAP..."
                 leftIcon={<Search size={16} />}
                 value={completedFilters.search || ''}
                 onChange={(e) => setCompletedFilters(prev => ({ ...prev, search: e.target.value }))}
@@ -1743,7 +1625,7 @@ export const PimPage: React.FC = () => {
             >
               <table
                 ref={completedTableRef}
-                style={{ width: '100%', minWidth: '1200px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}
+                style={{ width: '100%', minWidth: '1000px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}
               >
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)' }}>
@@ -1755,9 +1637,6 @@ export const PimPage: React.FC = () => {
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '135px' }}>Thời Gian HT</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '130px' }}>Người Thực Hiện</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '130px' }}>Người HT / Update</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, width: '90px', textAlign: 'center' }}>SO</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, width: '110px', textAlign: 'center' }}>Gửi Mail NH</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 600, minWidth: '175px' }}>Ghi Chú Vấn Đề</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '80px', textAlign: 'center' }}>Link</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '100px', textAlign: 'center' }}>Thao Tác</th>
                   </tr>
@@ -1765,7 +1644,7 @@ export const PimPage: React.FC = () => {
                 <tbody>
                   {isLoading ? (
                     <tr>
-                      <td colSpan={13} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={10} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                           <span
                             style={{
@@ -1784,7 +1663,7 @@ export const PimPage: React.FC = () => {
                     </tr>
                   ) : completedRequests.length === 0 ? (
                     <tr>
-                      <td colSpan={13} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={10} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         Chưa có yêu cầu PIM nào đã hoàn thành theo bộ lọc.
                       </td>
                     </tr>
@@ -1862,26 +1741,6 @@ export const PimPage: React.FC = () => {
                         </td>
                         <td style={{ padding: '10px 14px' }}>
                           <Badge variant="success">{item.user_hoan_thanh || item.user_update || '-'}</Badge>
-                        </td>
-                        <td style={{ padding: '10px 14px', textAlign: 'center' }}>
-                          {item.so === 'hoàn thành' ? (
-                            <Badge variant="success">HT</Badge>
-                          ) : (
-                            <Badge variant="neutral">Chưa HT</Badge>
-                          )}
-                        </td>
-                        <td style={{ padding: '10px 14px' }}>
-                          {renderNoteEvidenceCell(item)}
-                        </td>
-                        <td style={{ padding: '10px 14px', textAlign: 'center' }}>
-                          {item.gui_mail === 'hoàn thành' ? (
-                            <Badge variant="success">HT</Badge>
-                          ) : (
-                            <Badge variant="neutral">Chưa HT</Badge>
-                          )}
-                        </td>
-                        <td style={{ padding: '10px 14px' }}>
-                          {renderNoteEvidenceCell(item)}
                         </td>
                         <td style={{ padding: '10px 14px', textAlign: 'center' }}>
                           {item.link_yeu_cau ? (
@@ -2639,10 +2498,10 @@ export const PimPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Lựa chọn Trạng Thái Thực Hiện */}
+            {/* Lựa chọn Bấm "hoàn thành" trên PIM */}
             <div>
               <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', display: 'block', marginBottom: '8px' }}>
-                1. Trạng Thái Thực Hiện *
+                1. Bấm "hoàn thành" trên PIM *
               </label>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <button
@@ -3366,11 +3225,103 @@ export const PimPage: React.FC = () => {
               )}
             </div>
 
+            {/* 6. Danh Sách Mã SAP (Hỗ Trợ Tìm Kiếm Nhanh) */}
+            <div style={{
+              padding: '12px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid #BAE6FD',
+              backgroundColor: '#F0F9FF'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                <label style={{ fontSize: '13px', fontWeight: 700, color: '#0369A1', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span>6. Danh Sách Mã SAP (Dùng để tra cứu nhanh theo Mã SAP)</span>
+                </label>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <Badge variant={parseSapCodes(modalMaSapList).length > 0 ? 'info' : 'neutral'}>
+                    {parseSapCodes(modalMaSapList).length} mã SAP
+                  </Badge>
+                  {parseSapCodes(modalMaSapList).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const text = parseSapCodes(modalMaSapList).join(', ');
+                        const ok = await copyToClipboard(text);
+                        if (ok) setSuccessMessage('Đã sao chép danh sách mã SAP!');
+                      }}
+                      title="Copy danh sách mã SAP"
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        color: '#0369A1',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #7DD3FC',
+                        borderRadius: '4px',
+                        padding: '3px 8px',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}
+                    >
+                      <Copy size={11} />
+                      <span>Copy mã SAP</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <textarea
+                rows={2}
+                value={modalMaSapList}
+                onChange={(e) => setModalMaSapList(e.target.value)}
+                placeholder="Dán hoặc nhập các mã SAP cách nhau bởi dấu phẩy, khoảng trắng hoặc xuống dòng (VD: 60002044, 60000848)..."
+                style={{
+                  width: '100%',
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #7DD3FC',
+                  backgroundColor: '#FFFFFF',
+                  color: 'var(--text-primary)',
+                  fontSize: '12.5px',
+                  fontFamily: 'monospace',
+                  lineHeight: 1.45,
+                  resize: 'vertical',
+                  outline: 'none'
+                }}
+              />
+
+              {parseSapCodes(modalMaSapList).length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '8px' }}>
+                  {parseSapCodes(modalMaSapList).slice(0, 15).map((code, idx) => (
+                    <span
+                      key={`${code}-${idx}`}
+                      style={{
+                        padding: '2px 7px',
+                        borderRadius: '10px',
+                        backgroundColor: '#E0F2FE',
+                        color: '#0369A1',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        fontFamily: 'monospace'
+                      }}
+                    >
+                      {code}
+                    </span>
+                  ))}
+                  {parseSapCodes(modalMaSapList).length > 15 && (
+                    <span style={{ fontSize: '11px', color: '#0369A1', alignSelf: 'center', fontWeight: 600 }}>
+                      +{parseSapCodes(modalMaSapList).length - 15} mã khác...
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* Lựa chọn Người Phụ Trách Thực Hiện (Admin) */}
             {isAdmin && (
               <div>
                 <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', display: 'block', marginBottom: '8px' }}>
-                  6. Người Phụ Trách Thực Hiện (Dành Cho Quản Trị Viên)
+                  7. Người Phụ Trách Thực Hiện (Dành Cho Quản Trị Viên)
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <Select
