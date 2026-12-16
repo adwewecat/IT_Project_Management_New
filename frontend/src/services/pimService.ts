@@ -12,6 +12,7 @@ import {
   PIMTestLoginResponse,
   PIMSchedule,
   PIMScheduleUpdatePayload,
+  PIMNoteFileAttachment,
 } from '../types/pim';
 
 export const pimService = {
@@ -39,10 +40,18 @@ export const pimService = {
     return res.data;
   },
 
-  // Cập nhật trạng thái thực hiện, SO, Gửi mail và hình ảnh setup
+  // Cập nhật trạng thái thực hiện, SO, Gửi mail, hình ảnh setup và ghi chú/bằng chứng
   async updateRequestStatus(
     pimId: number,
-    data: { trang_thai_thuc_hien?: string; so?: string; gui_mail?: string; hinh_anh_setup?: string }
+    data: {
+      trang_thai_thuc_hien?: string;
+      so?: string;
+      gui_mail?: string;
+      hinh_anh_setup?: string;
+      ghi_chu?: string;
+      ghi_chu_images?: string;
+      ghi_chu_files?: string;
+    }
   ): Promise<PIMRequest> {
     const res = await apiClient.put<PIMRequest>(`/pim/${pimId}/status`, data);
     return res.data;
@@ -53,6 +62,16 @@ export const pimService = {
     const formData = new FormData();
     files.forEach((f) => formData.append('files', f));
     const res = await apiClient.post<{ urls: string[] }>('/pim/upload-setup-images', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    return res.data;
+  },
+
+  // Tải lên hình ảnh note hoặc file đính kèm bằng chứng (ảnh, Excel, PDF, mail...)
+  async uploadNoteFiles(files: File[]): Promise<{ files: PIMNoteFileAttachment[] }> {
+    const formData = new FormData();
+    files.forEach((f) => formData.append('files', f));
+    const res = await apiClient.post<{ files: PIMNoteFileAttachment[] }>('/pim/upload-note-files', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
     });
     return res.data;

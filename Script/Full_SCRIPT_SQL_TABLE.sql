@@ -672,6 +672,9 @@ BEGIN
         [so] nvarchar(50) NULL DEFAULT (N'chưa hoàn thành'),
         [gui_mail] nvarchar(50) NULL DEFAULT (N'chưa hoàn thành'),
         [hinh_anh_setup] nvarchar(max) NULL,
+        [ghi_chu] nvarchar(max) NULL,
+        [ghi_chu_images] nvarchar(max) NULL,
+        [ghi_chu_files] nvarchar(max) NULL,
         CONSTRAINT [PK_PIM] PRIMARY KEY CLUSTERED ([id] ASC)
     );
     PRINT N'Created table [dbo].[PIM] successfully.';

@@ -1,3 +1,9 @@
+export interface PIMNoteFileAttachment {
+  name: string;
+  url: string;
+  size?: number;
+}
+
 export interface PIMRequest {
   id: number;
   id_yeu_cau: string;
@@ -16,6 +22,9 @@ export interface PIMRequest {
   so?: string | null;
   gui_mail?: string | null;
   hinh_anh_setup?: string | null;
+  ghi_chu?: string | null;
+  ghi_chu_images?: string | null;
+  ghi_chu_files?: string | null;
 }
 
 export interface PIMUserThucHien {

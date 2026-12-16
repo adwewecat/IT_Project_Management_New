@@ -62,3 +62,68 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     }
   }
 }
+
+/**
+ * Sao chep anh vao Clipboard duoi dang bitmap PNG (de dan truc tiep Ctrl+V vao Outlook/Zalo/Teams).
+ * Neu trinh duyet khong ho tro ClipboardItem (hoac chay HTTP IP noi bo), tu dong fallback sang copy link anh day du.
+ */
+export async function copyImageToClipboard(imageUrl: string): Promise<'image' | 'url' | 'failed'> {
+  if (!imageUrl) return 'failed';
+
+  const absoluteUrl = imageUrl.startsWith('http')
+    ? imageUrl
+    : `${window.location.origin}${imageUrl.startsWith('/') ? '' : '/'}${imageUrl}`;
+
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.clipboard &&
+    typeof (navigator.clipboard as any).write === 'function' &&
+    typeof (window as any).ClipboardItem !== 'undefined' &&
+    window.isSecureContext
+  ) {
+    try {
+      const resp = await fetch(absoluteUrl);
+      const rawBlob = await resp.blob();
+      let pngBlob = rawBlob;
+
+      // ClipboardItem tren Chrome/Edge yeu cau dinh dang chuan 'image/png'
+      if (rawBlob.type !== 'image/png') {
+        pngBlob = await new Promise<Blob>((resolve, reject) => {
+          const objUrl = URL.createObjectURL(rawBlob);
+          const imgEl = new window.Image();
+          imgEl.crossOrigin = 'anonymous';
+          imgEl.onload = () => {
+            URL.revokeObjectURL(objUrl);
+            const canvas = document.createElement('canvas');
+            canvas.width = imgEl.naturalWidth || imgEl.width;
+            canvas.height = imgEl.naturalHeight || imgEl.height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('Canvas context unavailable'));
+              return;
+            }
+            ctx.drawImage(imgEl, 0, 0);
+            canvas.toBlob((out) => {
+              if (out) resolve(out);
+              else reject(new Error('Failed to encode PNG'));
+            }, 'image/png');
+          };
+          imgEl.onerror = () => {
+            URL.revokeObjectURL(objUrl);
+            reject(new Error('Failed to load image'));
+          };
+          imgEl.src = objUrl;
+        });
+      }
+
+      const ClipboardItemCtor = (window as any).ClipboardItem;
+      await navigator.clipboard.write([new ClipboardItemCtor({ 'image/png': pngBlob })]);
+      return 'image';
+    } catch (err) {
+      console.warn('Khong copy duoc bitmap anh, fallback sang copy link anh:', err);
+    }
+  }
+
+  const copiedUrl = await copyToClipboard(absoluteUrl);
+  return copiedUrl ? 'url' : 'failed';
+}

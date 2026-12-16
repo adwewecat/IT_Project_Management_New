@@ -369,6 +369,11 @@ def update_pim_schedule(
 UPLOAD_PIM_IMAGES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../uploads/pim/images"))
 os.makedirs(UPLOAD_PIM_IMAGES_DIR, exist_ok=True)
 
+UPLOAD_PIM_NOTES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../uploads/pim/notes"))
+os.makedirs(UPLOAD_PIM_NOTES_DIR, exist_ok=True)
+
+_BLOCKED_NOTE_FILE_EXTS = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".dll", ".sh"}
+
 
 @router.post("/upload-setup-images")
 async def upload_pim_setup_images(
@@ -394,5 +399,42 @@ async def upload_pim_setup_images(
         uploaded_urls.append(f"/uploads/pim/images/{safe_name}")
 
     return {"urls": uploaded_urls}
+
+
+@router.post("/upload-note-files")
+async def upload_pim_note_files(
+    files: List[UploadFile] = File(...),
+    current_user: UserInfo = Depends(require_app_or_admin)
+):
+    """
+    Tải lên hình ảnh ghi chú hoặc file đính kèm bằng chứng PIM (lưu vào uploads/pim/notes/).
+    Hỗ trợ ảnh chụp màn hình và tài liệu (.xlsx, .pdf, .docx, .msg, .txt, .zip...).
+    """
+    uploaded_files = []
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    for file in files:
+        orig = os.path.basename(file.filename or "bang_chung.bin")
+        ext = os.path.splitext(orig)[1].lower()
+        if ext in _BLOCKED_NOTE_FILE_EXTS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Định dạng tệp '{ext}' không được phép tải lên vì lý do bảo mật."
+            )
+        if not ext:
+            ctype = (file.content_type or "").lower()
+            ext = ".png" if "image/" in ctype else ".bin"
+        uid = uuid.uuid4().hex[:8]
+        safe_name = f"pim_note_{timestamp}_{uid}{ext}"
+        target_path = os.path.join(UPLOAD_PIM_NOTES_DIR, safe_name)
+        with open(target_path, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        size_bytes = os.path.getsize(target_path) if os.path.exists(target_path) else 0
+        uploaded_files.append({
+            "name": orig,
+            "url": f"/uploads/pim/notes/{safe_name}",
+            "size": size_bytes
+        })
+
+    return {"files": uploaded_files}
 
 

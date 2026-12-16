@@ -4821,3 +4821,15 @@ estaurantService.ts: Cập nhật nút tải scrcpy.zip (~11MB) kèm nhãn ⚡ B
 - **Frontend:**
   - `components/app/DishBatchScheduleModal.tsx`, `services/mongoService.ts`, `pages/app/ManageMenuSoCoTask.tsx`: gỡ 3 nút & modal cũ (`Check Lỗi Xung Đột`, `+ Thêm Món Hàng Loạt (Sheets)`, `Không Gian Trung Gian`), thêm nút **`Xử Lý Món Hàng Loạt`** hỗ trợ chạy ngay hoặc lên lịch hẹn giờ đa thương hiệu (mặc định sẵn `Nhóm Kalo = P / Protein` + các trường mở rộng `CO_MENU_ITEM`).
 - **Kiểm thử:** `pytest tests/test_dish_batch_jobs.py -v` (`5/5 passed` kèm AST Python 3.10 & không BOM), `compileall -q app` ✓, `from app.main import app` `>>> PASSED 100%` ✓, `cmd /c "npm run build"` exit `0` (`dist/web.config` `True`), Playwright `/app/mongo-analysis` xác nhận gỡ sạch 3 nút cũ & lưu/xóa lịch `Xử Lý Món Hàng Loạt` thành công.
+
+
+---
+
+### [2026-12-16] BỔ SUNG GHI CHÚ VẤN ĐỀ & BẰNG CHỨNG (ẢNH NOTE / FILE ĐÍNH KÈM / COPY) CHO QUẢN LÝ YÊU CẦU PIM
+- **Database & DDL (`backend/app/main.py` lifespan + `Script/Full_SCRIPT_SQL_TABLE.sql` + SQL Server local & `.25`):**
+  - Thêm 3 cột `ghi_chu`, `ghi_chu_images`, `ghi_chu_files` (`NVARCHAR(MAX)`) trên `dbo.PIM`.
+- **Backend (`models/pim.py`, `schemas/pim.py`, `services/pim_service.py`, `api/v1/pim.py`):**
+  - Bổ sung `POST /api/v1/pim/upload-note-files` lưu tại `uploads/pim/notes/` (chặn file thực thi nguy hiểm), hỗ trợ tìm kiếm theo `ghi_chu`, ghi log `PIM_LOG` khi lưu, và thêm cột `Ghi Chú Vấn Đề` vào file xuất Excel.
+- **Frontend (`types/pim.ts`, `services/pimService.ts`, `utils/clipboard.ts`, `pages/pim/PimPage.tsx`):**
+  - Thêm **Mục 5: Ghi Chú Yêu Cầu Có Vấn Đề & Bằng Chứng (Ảnh Note / File Đính Kèm)** ngay dưới Mục 4 trong popup `Cập Nhật Trạng Thái Yêu Cầu` (hỗ trợ dán `Ctrl+V` ảnh note khi focus ở Mục 5, upload nhiều ảnh note & file đính kèm, nút `Copy note`, `Copy ảnh` PNG/link, `Copy link`, `Tải về`, `Copy bằng chứng`), bổ sung nút `Copy ảnh` trong modal xem phóng to, và thêm cột `Ghi Chú Vấn Đề` ở cả 2 bảng `PIM Chưa Hoàn Thành` & `PIM Đã Hoàn Thành`.
+- **Kiểm thử:** `pytest tests/test_pim.py -v` (`7/7 passed`), `compileall -q app` ✓, `from app.main import app` `>>> PASSED 100%` ✓, `cmd /c "npm run build"` exit `0` (`dist/web.config` `True`), Playwright `/pim` `0` console errors.

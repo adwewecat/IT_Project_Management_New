@@ -18,16 +18,22 @@ import {
   Upload,
   Image,
   Layers,
-  X
+  X,
+  Copy,
+  Paperclip,
+  FileText,
+  AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   PIMRequest,
   PIMUserThucHien,
   PIMLog,
-  PIMFilterParams
+  PIMFilterParams,
+  PIMNoteFileAttachment
 } from '../../types/pim';
 import { pimService } from '../../services/pimService';
+import { copyToClipboard, copyImageToClipboard } from '../../utils/clipboard';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -122,10 +128,18 @@ export const PimPage: React.FC = () => {
   const [modalAssignee, setModalAssignee] = useState<string>('');
   const [modalImages, setModalImages] = useState<string[]>([]);
   const [isUploadingImages, setIsUploadingImages] = useState<boolean>(false);
+  const [modalGhiChu, setModalGhiChu] = useState<string>('');
+  const [modalNoteImages, setModalNoteImages] = useState<string[]>([]);
+  const [modalNoteFiles, setModalNoteFiles] = useState<PIMNoteFileAttachment[]>([]);
+  const [isUploadingNoteImages, setIsUploadingNoteImages] = useState<boolean>(false);
+  const [isUploadingNoteFiles, setIsUploadingNoteFiles] = useState<boolean>(false);
   const [previewImages, setPreviewImages] = useState<string[]>([]);
   const [previewInitialIndex, setPreviewInitialIndex] = useState<number>(0);
   const [previewTitle, setPreviewTitle] = useState<string>('');
   const setupFileInputRef = useRef<HTMLInputElement>(null);
+  const noteImageInputRef = useRef<HTMLInputElement>(null);
+  const noteFileInputRef = useRef<HTMLInputElement>(null);
+  const noteSectionRef = useRef<HTMLDivElement>(null);
 
   const handleOpenImagePreview = (images: string[], initialIndex: number = 0, title: string = '') => {
     if (!images || images.length === 0) return;
@@ -328,6 +342,98 @@ export const PimPage: React.FC = () => {
       >
         {username}
       </span>
+    );
+  };
+
+  // Hiển thị ô Ghi chú vấn đề & bằng chứng (Ảnh note + File đính kèm) dùng chung cho cả 2 bảng PIM
+  const renderNoteEvidenceCell = (item: PIMRequest) => {
+    const noteText = (item.ghi_chu || '').trim();
+    const noteImgs = parseSetupImages(item.ghi_chu_images);
+    const noteFiles = parseNoteFiles(item.ghi_chu_files);
+
+    if (!noteText && noteImgs.length === 0 && noteFiles.length === 0) {
+      return <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>—</span>;
+    }
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '230px' }}>
+        {noteText && (
+          <div
+            style={{
+              fontSize: '11.5px',
+              lineHeight: 1.35,
+              color: '#92400E',
+              backgroundColor: '#FFFBEB',
+              border: '1px solid #FDE68A',
+              borderRadius: '4px',
+              padding: '3px 7px',
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              wordBreak: 'break-word',
+            }}
+            title={noteText}
+          >
+            <AlertCircle size={11} style={{ display: 'inline', marginRight: '4px', verticalAlign: '-1px', color: '#D97706' }} />
+            {noteText}
+          </div>
+        )}
+        {(noteImgs.length > 0 || noteFiles.length > 0) && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+            {noteImgs.length > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenImagePreview(
+                    noteImgs,
+                    0,
+                    `Bằng chứng note #${item.id_yeu_cau}${item.chuoi ? ` - ${item.chuoi}` : ''}`
+                  );
+                }}
+                title="Bấm để xem & copy ảnh bằng chứng note"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  backgroundColor: '#FEF2F2',
+                  color: '#B91C1C',
+                  border: '1px solid #FECACA',
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                <Image size={11} />
+                <span>Ảnh note ({noteImgs.length})</span>
+              </button>
+            )}
+            {noteFiles.length > 0 && (
+              <span
+                title={noteFiles.map(f => f.name).join(', ')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  backgroundColor: '#EFF6FF',
+                  color: '#1D4ED8',
+                  border: '1px solid #BFDBFE',
+                  fontSize: '10.5px',
+                  fontWeight: 700
+                }}
+              >
+                <Paperclip size={11} />
+                <span>File ({noteFiles.length})</span>
+              </span>
+            )}
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -694,16 +800,151 @@ export const PimPage: React.FC = () => {
     }
   };
 
+  const parseNoteFiles = useCallback((raw?: string | null): PIMNoteFileAttachment[] => {
+    if (!raw || !raw.trim()) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((it: any) => it && typeof it.url === 'string' && it.url.trim())
+          .map((it: any) => ({
+            name: String(it.name || 'Tệp đính kèm'),
+            url: String(it.url),
+            size: typeof it.size === 'number' ? it.size : undefined,
+          }));
+      }
+    } catch {
+      // Bỏ qua JSON không hợp lệ
+    }
+    return [];
+  }, []);
+
+  const formatAttachmentSize = (bytes?: number): string => {
+    if (!bytes || bytes <= 0) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
+  // Tải lên hình ảnh bằng chứng cho phần Ghi chú (tải file hoặc paste Ctrl+V)
+  const handleUploadNoteImages = async (files: FileList | File[]) => {
+    const fileArray = Array.from(files);
+    const validFiles = fileArray.filter(f => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name));
+    if (validFiles.length === 0) {
+      setErrorMessage('Vui lòng chọn hoặc dán tệp hình ảnh bằng chứng hợp lệ (.png, .jpg, .webp)!');
+      return;
+    }
+    setIsUploadingNoteImages(true);
+    try {
+      const res = await pimService.uploadNoteFiles(validFiles);
+      const urls = (res.files || []).map(f => f.url).filter(Boolean);
+      if (urls.length > 0) {
+        setModalNoteImages(prev => [...prev, ...urls]);
+        setSuccessMessage(`Đã đính kèm ${urls.length} ảnh note bằng chứng!`);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.response?.data?.detail || 'Lỗi tải ảnh note lên hệ thống.');
+    } finally {
+      setIsUploadingNoteImages(false);
+      if (noteImageInputRef.current) noteImageInputRef.current.value = '';
+    }
+  };
+
+  // Tải lên file đính kèm bằng chứng cho phần Ghi chú (.xlsx, .pdf, .msg, .docx...)
+  const handleUploadNoteAttachments = async (files: FileList | File[]) => {
+    const fileArray = Array.from(files);
+    if (fileArray.length === 0) return;
+    setIsUploadingNoteFiles(true);
+    try {
+      const res = await pimService.uploadNoteFiles(fileArray);
+      if (res.files && res.files.length > 0) {
+        setModalNoteFiles(prev => [...prev, ...res.files]);
+        setSuccessMessage(`Đã đính kèm ${res.files.length} tệp bằng chứng!`);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.response?.data?.detail || 'Lỗi tải tệp bằng chứng lên hệ thống.');
+    } finally {
+      setIsUploadingNoteFiles(false);
+      if (noteFileInputRef.current) noteFileInputRef.current.value = '';
+    }
+  };
+
+  // Paste ảnh vào phần Ghi chú (trong textarea hoặc vùng dán ảnh note)
+  const handlePasteNoteImages = async (e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const pastedImages: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.indexOf('image') !== -1) {
+        const file = items[i].getAsFile();
+        if (file) {
+          const now = new Date();
+          const timeStr = `${now.getHours()}h${now.getMinutes()}p${now.getSeconds()}s`;
+          const namedFile = (!file.name || file.name === 'image.png')
+            ? new File([file], `Anh_note_PIM_${timeStr}.png`, { type: file.type })
+            : file;
+          pastedImages.push(namedFile);
+        }
+      }
+    }
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      await handleUploadNoteImages(pastedImages);
+    }
+  };
+
+  const handleCopyEvidenceImage = async (imgUrl: string) => {
+    const mode = await copyImageToClipboard(imgUrl);
+    if (mode === 'image') {
+      setSuccessMessage('Đã sao chép ảnh bằng chứng vào Clipboard! Có thể dán Ctrl+V trực tiếp.');
+    } else if (mode === 'url') {
+      setSuccessMessage('Đã sao chép đường dẫn ảnh bằng chứng vào Clipboard!');
+    } else {
+      setErrorMessage('Không thể sao chép ảnh vào Clipboard.');
+    }
+  };
+
+  const handleCopyNoteText = async () => {
+    if (!modalGhiChu.trim()) {
+      setErrorMessage('Nội dung ghi chú đang trống.');
+      return;
+    }
+    const ok = await copyToClipboard(modalGhiChu.trim());
+    if (ok) setSuccessMessage('Đã sao chép nội dung ghi chú vào Clipboard!');
+  };
+
+  const handleCopyAllEvidence = async () => {
+    if (!selectedRequestForStatus) return;
+    const origin = window.location.origin;
+    const parts: string[] = [
+      `Yêu cầu PIM #${selectedRequestForStatus.id_yeu_cau}${selectedRequestForStatus.chuoi ? ` - ${selectedRequestForStatus.chuoi}` : ''}`,
+    ];
+    if (modalGhiChu.trim()) parts.push(`Ghi chú: ${modalGhiChu.trim()}`);
+    if (modalNoteImages.length > 0) {
+      parts.push('Ảnh bằng chứng:\n' + modalNoteImages.map((u, idx) => `  ${idx + 1}. ${u.startsWith('http') ? u : `${origin}${u}`}`).join('\n'));
+    }
+    if (modalNoteFiles.length > 0) {
+      parts.push('File đính kèm:\n' + modalNoteFiles.map((f, idx) => `  ${idx + 1}. ${f.name}: ${f.url.startsWith('http') ? f.url : `${origin}${f.url}`}`).join('\n'));
+    }
+    const ok = await copyToClipboard(parts.join('\n'));
+    if (ok) setSuccessMessage('Đã sao chép toàn bộ ghi chú & link bằng chứng!');
+  };
+
   // Lắng nghe sự kiện Paste (Ctrl + V) toàn cục khi Modal Cập Nhật Trạng Thái đang mở
   // Người dùng chỉ cần nhấn Ctrl+V ở bất kỳ đâu trên màn hình là hệ thống lập tức dán ảnh setup,
-  // không cần phải click vào ô đính kèm hoặc bị bật cửa sổ chọn file
+  // riêng khi đang focus trong khu vực Mục 5 (Ghi chú & Bằng chứng) sẽ ưu tiên dán vào Ảnh Note.
   useEffect(() => {
     if (!statusModalOpen) return;
 
     const handleGlobalWindowPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      // Nếu focus đang nằm trong Mục 5 (Ghi chú vấn đề), onPaste cục bộ của Mục 5 sẽ tự xử lý ảnh note
+      if (target && noteSectionRef.current && noteSectionRef.current.contains(target)) {
+        return;
+      }
       // Nếu con trỏ đang ở ô input text hoặc textarea khác thì bỏ qua
-      const target = e.target as HTMLElement;
-      if (target && (target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'text' || target.tagName === 'TEXTAREA')) {
+      if (target && ((target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'text') || target.tagName === 'TEXTAREA')) {
         return;
       }
 
@@ -753,6 +994,9 @@ export const PimPage: React.FC = () => {
     setModalGuiMail(item.gui_mail === 'hoàn thành' ? 'hoàn thành' : 'chưa hoàn thành');
     setModalAssignee(item.user_thuc_hien || '');
     setModalImages(parseSetupImages(item.hinh_anh_setup));
+    setModalGhiChu(item.ghi_chu || '');
+    setModalNoteImages(parseSetupImages(item.ghi_chu_images));
+    setModalNoteFiles(parseNoteFiles(item.ghi_chu_files));
     setStatusModalOpen(true);
   };
 
@@ -769,6 +1013,9 @@ export const PimPage: React.FC = () => {
         so: modalSO,
         gui_mail: modalGuiMail,
         hinh_anh_setup: modalImages.length > 0 ? JSON.stringify(modalImages) : '',
+        ghi_chu: modalGhiChu.trim(),
+        ghi_chu_images: modalNoteImages.length > 0 ? JSON.stringify(modalNoteImages) : '',
+        ghi_chu_files: modalNoteFiles.length > 0 ? JSON.stringify(modalNoteFiles) : '',
       });
       setSuccessMessage(`Đã cập nhật trạng thái yêu cầu #${selectedRequestForStatus.id_yeu_cau} thành công!`);
       setStatusModalOpen(false);
@@ -1196,13 +1443,14 @@ export const PimPage: React.FC = () => {
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '120px', textAlign: 'center' }}>Trạng Thái</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '100px', textAlign: 'center' }}>SO</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '110px', textAlign: 'center' }}>Gửi Mail NH</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600, minWidth: '175px' }}>Ghi Chú Vấn Đề</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '130px' }}>Ngày Nhận</th>
                   </tr>
                 </thead>
                 <tbody>
                   {isLoading ? (
                     <tr>
-                      <td colSpan={11} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={12} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                           <span
                             style={{
@@ -1221,7 +1469,7 @@ export const PimPage: React.FC = () => {
                     </tr>
                   ) : pendingRequests.length === 0 ? (
                     <tr>
-                      <td colSpan={11} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={12} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         Không có yêu cầu PIM nào chưa hoàn thành theo bộ lọc.
                       </td>
                     </tr>
@@ -1378,6 +1626,9 @@ export const PimPage: React.FC = () => {
                             </Badge>
                           )}
                         </td>
+                        <td style={{ padding: '10px 14px' }}>
+                          {renderNoteEvidenceCell(item)}
+                        </td>
                         <td style={{ padding: '10px 14px', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
                           {formatDateTime(item.ngay_insert)}
                         </td>
@@ -1506,6 +1757,7 @@ export const PimPage: React.FC = () => {
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '130px' }}>Người HT / Update</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '90px', textAlign: 'center' }}>SO</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '110px', textAlign: 'center' }}>Gửi Mail NH</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600, minWidth: '175px' }}>Ghi Chú Vấn Đề</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '80px', textAlign: 'center' }}>Link</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600, width: '100px', textAlign: 'center' }}>Thao Tác</th>
                   </tr>
@@ -1513,7 +1765,7 @@ export const PimPage: React.FC = () => {
                 <tbody>
                   {isLoading ? (
                     <tr>
-                      <td colSpan={12} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={13} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                           <span
                             style={{
@@ -1532,7 +1784,7 @@ export const PimPage: React.FC = () => {
                     </tr>
                   ) : completedRequests.length === 0 ? (
                     <tr>
-                      <td colSpan={12} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={13} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         Chưa có yêu cầu PIM nào đã hoàn thành theo bộ lọc.
                       </td>
                     </tr>
@@ -1618,12 +1870,18 @@ export const PimPage: React.FC = () => {
                             <Badge variant="neutral">Chưa HT</Badge>
                           )}
                         </td>
+                        <td style={{ padding: '10px 14px' }}>
+                          {renderNoteEvidenceCell(item)}
+                        </td>
                         <td style={{ padding: '10px 14px', textAlign: 'center' }}>
                           {item.gui_mail === 'hoàn thành' ? (
                             <Badge variant="success">HT</Badge>
                           ) : (
                             <Badge variant="neutral">Chưa HT</Badge>
                           )}
+                        </td>
+                        <td style={{ padding: '10px 14px' }}>
+                          {renderNoteEvidenceCell(item)}
                         </td>
                         <td style={{ padding: '10px 14px', textAlign: 'center' }}>
                           {item.link_yeu_cau ? (
@@ -2725,11 +2983,394 @@ export const PimPage: React.FC = () => {
               )}
             </div>
 
+            {/* 5. Ghi Chú Vấn Đề & Bằng Chứng (Ảnh Note + File Đính Kèm) */}
+            <div
+              ref={noteSectionRef}
+              data-pim-note-section="true"
+              onPaste={handlePasteNoteImages}
+              style={{
+                padding: '12px',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid #FDE68A',
+                backgroundColor: '#FFFBEB'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                <label style={{ fontSize: '13px', fontWeight: 700, color: '#92400E', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <AlertCircle size={15} color="#D97706" />
+                  <span>5. Ghi Chú Yêu Cầu Có Vấn Đề &amp; Bằng Chứng (Ảnh Note / File Đính Kèm)</span>
+                </label>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {modalGhiChu.trim() && (
+                    <button
+                      type="button"
+                      onClick={handleCopyNoteText}
+                      title="Copy nội dung ghi chú"
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        color: '#92400E',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #FCD34D',
+                        borderRadius: '4px',
+                        padding: '3px 8px',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}
+                    >
+                      <Copy size={11} />
+                      <span>Copy note</span>
+                    </button>
+                  )}
+                  {(modalGhiChu.trim() || modalNoteImages.length > 0 || modalNoteFiles.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={handleCopyAllEvidence}
+                      title="Copy toàn bộ ghi chú và danh sách link bằng chứng"
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: '#1D4ED8',
+                        backgroundColor: '#EFF6FF',
+                        border: '1px solid #BFDBFE',
+                        borderRadius: '4px',
+                        padding: '3px 8px',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}
+                    >
+                      <Copy size={11} />
+                      <span>Copy bằng chứng</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <textarea
+                rows={3}
+                value={modalGhiChu}
+                onChange={(e) => setModalGhiChu(e.target.value)}
+                onPaste={handlePasteNoteImages}
+                placeholder="Nhập ghi chú vấn đề (VD: Thiếu mã SAP, sai giá PD, chờ xác nhận...) — Có thể bấm Ctrl+V ngay tại đây để dán ảnh bằng chứng!"
+                style={{
+                  width: '100%',
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #FCD34D',
+                  backgroundColor: '#FFFFFF',
+                  color: 'var(--text-primary)',
+                  fontSize: '12.5px',
+                  lineHeight: 1.45,
+                  resize: 'vertical',
+                  outline: 'none'
+                }}
+              />
+
+              {/* Thanh công cụ đính kèm Ảnh Note & File Bằng Chứng */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
+                <input
+                  type="file"
+                  ref={noteImageInputRef}
+                  multiple
+                  accept="image/*"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      handleUploadNoteImages(e.target.files);
+                    }
+                  }}
+                  style={{ display: 'none' }}
+                />
+                <input
+                  type="file"
+                  ref={noteFileInputRef}
+                  multiple
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      handleUploadNoteAttachments(e.target.files);
+                    }
+                  }}
+                  style={{ display: 'none' }}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => noteImageInputRef.current?.click()}
+                  disabled={isUploadingNoteImages}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '5px 10px',
+                    borderRadius: '5px',
+                    border: '1px solid #FCA5A5',
+                    backgroundColor: '#FFFFFF',
+                    color: '#B91C1C',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Image size={13} />
+                  <span>{isUploadingNoteImages ? 'Đang tải ảnh...' : '+ Thêm Ảnh Note (hoặc Ctrl+V)'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => noteFileInputRef.current?.click()}
+                  disabled={isUploadingNoteFiles}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '5px 10px',
+                    borderRadius: '5px',
+                    border: '1px solid #93C5FD',
+                    backgroundColor: '#FFFFFF',
+                    color: '#1D4ED8',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Paperclip size={13} />
+                  <span>{isUploadingNoteFiles ? 'Đang tải tệp...' : '+ Đính Kèm File Bằng Chứng'}</span>
+                </button>
+              </div>
+
+              {/* Danh sách Ảnh Note bằng chứng kèm nút Copy ảnh */}
+              {modalNoteImages.length > 0 && (
+                <div style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  marginTop: '10px',
+                  padding: '8px',
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: '6px',
+                  border: '1px solid #FDE68A'
+                }}>
+                  {modalNoteImages.map((imgUrl, idx) => (
+                    <div
+                      key={`${imgUrl}-${idx}`}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                        width: '92px'
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: 'relative',
+                          width: '92px',
+                          height: '76px',
+                          borderRadius: '6px',
+                          border: '1px solid #CBD5E1',
+                          overflow: 'hidden',
+                          backgroundColor: '#F8FAFC'
+                        }}
+                      >
+                        <img
+                          src={imgUrl}
+                          alt={`Ảnh note ${idx + 1}`}
+                          onClick={() =>
+                            handleOpenImagePreview(
+                              modalNoteImages,
+                              idx,
+                              `Ảnh bằng chứng note #${selectedRequestForStatus.id_yeu_cau}`
+                            )
+                          }
+                          title="Bấm để phóng to xem ảnh note"
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'zoom-in' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setModalNoteImages(prev => prev.filter((_, i) => i !== idx));
+                          }}
+                          title="Gỡ ảnh note"
+                          style={{
+                            position: 'absolute',
+                            top: '3px',
+                            right: '3px',
+                            width: '18px',
+                            height: '18px',
+                            borderRadius: '50%',
+                            backgroundColor: 'rgba(239, 68, 68, 0.92)',
+                            color: '#FFFFFF',
+                            border: 'none',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: 0
+                          }}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyEvidenceImage(imgUrl)}
+                        title="Sao chép ảnh bằng chứng để dán Ctrl+V"
+                        style={{
+                          width: '100%',
+                          padding: '2px 4px',
+                          borderRadius: '4px',
+                          border: '1px solid #CBD5E1',
+                          backgroundColor: '#F8FAFC',
+                          color: '#334155',
+                          fontSize: '10.5px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '3px'
+                        }}
+                      >
+                        <Copy size={10} />
+                        <span>Copy ảnh</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Danh sách File đính kèm bằng chứng */}
+              {modalNoteFiles.length > 0 && (
+                <div style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  marginTop: '8px',
+                  padding: '8px',
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: '6px',
+                  border: '1px solid #BFDBFE'
+                }}>
+                  {modalNoteFiles.map((nf, idx) => (
+                    <div
+                      key={`${nf.url}-${idx}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '4px 8px',
+                        borderRadius: '4px',
+                        backgroundColor: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
+                        fontSize: '12px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
+                        <FileText size={14} color="#2563EB" style={{ flexShrink: 0 }} />
+                        <span
+                          style={{
+                            fontWeight: 600,
+                            color: 'var(--text-primary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}
+                          title={nf.name}
+                        >
+                          {nf.name}
+                        </span>
+                        {nf.size ? (
+                          <span style={{ fontSize: '11px', color: 'var(--text-muted)', flexShrink: 0 }}>
+                            ({formatAttachmentSize(nf.size)})
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const fullUrl = nf.url.startsWith('http') ? nf.url : `${window.location.origin}${nf.url}`;
+                            const ok = await copyToClipboard(fullUrl);
+                            if (ok) setSuccessMessage(`Đã sao chép link tệp "${nf.name}"!`);
+                          }}
+                          title="Copy đường dẫn file bằng chứng"
+                          style={{
+                            padding: '2px 7px',
+                            borderRadius: '4px',
+                            border: '1px solid #CBD5E1',
+                            backgroundColor: '#FFFFFF',
+                            color: '#334155',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px'
+                          }}
+                        >
+                          <Copy size={11} />
+                          <span>Copy link</span>
+                        </button>
+                        <a
+                          href={nf.url}
+                          download={nf.name}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            padding: '2px 7px',
+                            borderRadius: '4px',
+                            border: '1px solid #A7F3D0',
+                            backgroundColor: '#ECFDF5',
+                            color: '#059669',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            textDecoration: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px'
+                          }}
+                        >
+                          <Download size={11} />
+                          <span>Tải về</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setModalNoteFiles(prev => prev.filter((_, i) => i !== idx))}
+                          title="Gỡ file này"
+                          style={{
+                            width: '20px',
+                            height: '20px',
+                            borderRadius: '4px',
+                            border: '1px solid #FECACA',
+                            backgroundColor: '#FEF2F2',
+                            color: '#DC2626',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: 0
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Lựa chọn Người Phụ Trách Thực Hiện (Admin) */}
             {isAdmin && (
               <div>
                 <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', display: 'block', marginBottom: '8px' }}>
-                  5. Người Phụ Trách Thực Hiện (Dành Cho Quản Trị Viên)
+                  6. Người Phụ Trách Thực Hiện (Dành Cho Quản Trị Viên)
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <Select
@@ -2933,6 +3574,27 @@ export const PimPage: React.FC = () => {
                     </span>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyEvidenceImage(imgUrl)}
+                        title="Sao chép ảnh này vào Clipboard để dán Ctrl+V"
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '4px',
+                          backgroundColor: '#F3E8FF',
+                          color: '#7E22CE',
+                          border: '1px solid #D8B4FE',
+                          fontSize: '11.5px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <Copy size={12} />
+                        <span>Copy ảnh</span>
+                      </button>
                       <a
                         href={imgUrl}
                         target="_blank"

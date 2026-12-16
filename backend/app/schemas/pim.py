@@ -19,6 +19,9 @@ class PIMRequestBase(BaseModel):
     so: Optional[str] = "chưa hoàn thành"
     gui_mail: Optional[str] = "chưa hoàn thành"
     hinh_anh_setup: Optional[str] = None
+    ghi_chu: Optional[str] = None
+    ghi_chu_images: Optional[str] = None
+    ghi_chu_files: Optional[str] = None
 
 
 class PIMRequestOut(PIMRequestBase):
@@ -34,6 +37,9 @@ class PIMStatusUpdate(BaseModel):
     so: Optional[str] = None # 'hoàn thành', 'chưa hoàn thành'
     gui_mail: Optional[str] = None # 'hoàn thành', 'chưa hoàn thành'
     hinh_anh_setup: Optional[str] = None
+    ghi_chu: Optional[str] = None
+    ghi_chu_images: Optional[str] = None
+    ghi_chu_files: Optional[str] = None
 
 
 class PIMAssignUpdate(BaseModel):

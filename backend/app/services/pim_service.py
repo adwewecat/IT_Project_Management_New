@@ -785,7 +785,8 @@ def get_pending_requests(
             PIMRequest.id_yeu_cau.like(term),
             PIMRequest.chuoi.like(term),
             PIMRequest.ten_menu.like(term),
-            PIMRequest.mo_ta.like(term)
+            PIMRequest.mo_ta.like(term),
+            PIMRequest.ghi_chu.like(term)
         ))
 
     query = query.order_by(desc(PIMRequest.thoi_gian_thuc_hien), desc(PIMRequest.ngay_insert))
@@ -838,7 +839,8 @@ def get_completed_requests(
             PIMRequest.id_yeu_cau.like(term),
             PIMRequest.chuoi.like(term),
             PIMRequest.ten_menu.like(term),
-            PIMRequest.mo_ta.like(term)
+            PIMRequest.mo_ta.like(term),
+            PIMRequest.ghi_chu.like(term)
         ))
 
     query = query.order_by(desc(PIMRequest.thoi_gian_hoan_thanh), desc(PIMRequest.thoi_gian_update)).limit(limit)
@@ -959,6 +961,7 @@ def export_pim_excel(
         "Thời Gian Cập Nhật",
         "Người Hoàn Thành",
         "Thời Gian Hoàn Thành",
+        "Ghi Chú Vấn Đề",
         "Link Yêu Cầu"
     ]
 
@@ -993,6 +996,7 @@ def export_pim_excel(
             fmt_dt(r.thoi_gian_update),
             r.user_hoan_thanh or "",
             fmt_dt(r.thoi_gian_hoan_thanh),
+            r.ghi_chu or "",
             r.link_yeu_cau or ""
         ]
 
@@ -1100,8 +1104,28 @@ def update_request_status(
             log_actions.append(f"Đổi gửi mail thông báo NH từ '{old_gm}' sang '{new_gm}'")
 
     if status_update.hinh_anh_setup is not None:
-        req.hinh_anh_setup = status_update.hinh_anh_setup.strip()
-        log_actions.append("Cập nhật hình ảnh chụp file excel món setup")
+        new_ha = status_update.hinh_anh_setup.strip()
+        if (req.hinh_anh_setup or "").strip() != new_ha:
+            req.hinh_anh_setup = new_ha
+            log_actions.append("Cập nhật hình ảnh chụp file excel món setup")
+
+    if status_update.ghi_chu is not None:
+        new_gc = status_update.ghi_chu.strip()
+        if (req.ghi_chu or "").strip() != new_gc:
+            req.ghi_chu = new_gc
+            log_actions.append("Cập nhật ghi chú vấn đề")
+
+    if status_update.ghi_chu_images is not None:
+        new_gci = status_update.ghi_chu_images.strip()
+        if (req.ghi_chu_images or "").strip() != new_gci:
+            req.ghi_chu_images = new_gci
+            log_actions.append("Cập nhật hình ảnh bằng chứng ghi chú")
+
+    if status_update.ghi_chu_files is not None:
+        new_gcf = status_update.ghi_chu_files.strip()
+        if (req.ghi_chu_files or "").strip() != new_gcf:
+            req.ghi_chu_files = new_gcf
+            log_actions.append("Cập nhật file đính kèm bằng chứng")
 
     if log_actions:
         req.user_update = current_username
