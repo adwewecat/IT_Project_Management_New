@@ -132,6 +132,7 @@ export const PimPage: React.FC = () => {
   const [modalNoteImages, setModalNoteImages] = useState<string[]>([]);
   const [modalNoteFiles, setModalNoteFiles] = useState<PIMNoteFileAttachment[]>([]);
   const [modalMaSapList, setModalMaSapList] = useState<string>('');
+  const [modalStatusError, setModalStatusError] = useState<string | null>(null);
   const [isUploadingNoteImages, setIsUploadingNoteImages] = useState<boolean>(false);
   const [isUploadingNoteFiles, setIsUploadingNoteFiles] = useState<boolean>(false);
   const [previewImages, setPreviewImages] = useState<string[]>([]);
@@ -917,6 +918,7 @@ export const PimPage: React.FC = () => {
     setModalNoteImages(parseSetupImages(item.ghi_chu_images));
     setModalNoteFiles(parseNoteFiles(item.ghi_chu_files));
     setModalMaSapList(item.ma_sap_list || '');
+    setModalStatusError(null);
     setStatusModalOpen(true);
   };
 
@@ -924,6 +926,7 @@ export const PimPage: React.FC = () => {
   const handleSaveStatusModal = async () => {
     if (!selectedRequestForStatus) return;
     setIsSavingStatus(true);
+    setModalStatusError(null);
     try {
       if (isAdmin && modalAssignee && modalAssignee !== (selectedRequestForStatus.user_thuc_hien || '')) {
         await pimService.assignRequestUser(selectedRequestForStatus.id, modalAssignee);
@@ -945,7 +948,14 @@ export const PimPage: React.FC = () => {
       else if (activeTab === 'completed') loadCompletedRequests();
       else loadLogs();
     } catch (err: any) {
-      setErrorMessage(err.response?.data?.detail || 'Không thể cập nhật trạng thái.');
+      const detail =
+        err?.response?.data?.detail ||
+        (err?.response?.status >= 500
+          ? 'Lỗi máy chủ hoặc không kết nối được Backend API (kiểm tra dịch vụ Backend đang chạy).'
+          : err?.message) ||
+        'Không thể cập nhật trạng thái.';
+      setModalStatusError(detail);
+      setErrorMessage(detail);
     } finally {
       setIsSavingStatus(false);
     }
@@ -2389,6 +2399,13 @@ export const PimPage: React.FC = () => {
       >
         {selectedRequestForStatus && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {modalStatusError && (
+              <Alert
+                type="error"
+                message={modalStatusError}
+                onClose={() => setModalStatusError(null)}
+              />
+            )}
             {/* Thông tin tóm tắt */}
             <div style={{
               backgroundColor: 'var(--bg-secondary)',
