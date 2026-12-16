@@ -205,6 +205,9 @@ export interface SimpleChecklistResponse {
   completed_steps: number;
   progress_percent: number;
   is_all_completed: boolean;
+  checklist_note?: string;
+  checklist_images?: string[];
+  checklist_files?: SetupChecklistFileAttachment[];
   steps: SimpleChecklistStep[];
 }
 

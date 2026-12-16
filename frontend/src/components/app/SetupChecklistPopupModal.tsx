@@ -56,9 +56,8 @@ const isImageAttachmentUrl = (url: string, name?: string): boolean => {
 
 /**
  * Popup Checklist Setup NH Mới theo phong cách gọn nhẹ giống PIM:
- * - Gồm đúng 8 hạng mục cố định.
- * - Mỗi hạng mục chỉ có 2 trạng thái: Chưa Hoàn Thành / Hoàn Thành.
- * - Mỗi ô có thêm vùng nhập ghi chú + đính kèm ảnh (Ctrl+V / tải lên) + file đính kèm và nút copy bằng chứng.
+ * - Gồm đúng 8 hạng mục cố định, mỗi mục chỉ chọn Chưa Hoàn Thành / Hoàn Thành.
+ * - Phía dưới là 1 khung duy nhất để nhập ghi chú, dán/tải ảnh (Ctrl+V) và đính kèm file bằng chứng.
  */
 export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> = ({
   isOpen,
@@ -69,21 +68,21 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
 }) => {
   const [data, setData] = useState<SimpleChecklistResponse | null>(null);
   const [steps, setSteps] = useState<SimpleChecklistStep[]>([]);
+  const [sharedNote, setSharedNote] = useState<string>('');
+  const [sharedImages, setSharedImages] = useState<string[]>([]);
+  const [sharedFiles, setSharedFiles] = useState<SetupChecklistFileAttachment[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
-  const [uploadingStepOrder, setUploadingStepOrder] = useState<number | null>(null);
+  const [isUploading, setIsUploading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [copiedHint, setCopiedHint] = useState<string>('');
 
   // Image preview modal state (đóng LIFO theo Modal Stack)
   const [previewImages, setPreviewImages] = useState<string[]>([]);
   const [previewIndex, setPreviewIndex] = useState<number>(0);
-  const [previewTitle, setPreviewTitle] = useState<string>('');
 
-  // Shared hidden file inputs theo bước đang chọn upload
   const imageInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const activeUploadStepRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!copiedHint) return;
@@ -112,6 +111,9 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
             files: Array.isArray(st.files) ? [...st.files] : [],
           }))
         );
+        setSharedNote(res.checklist_note || '');
+        setSharedImages(Array.isArray(res.checklist_images) ? [...res.checklist_images] : []);
+        setSharedFiles(Array.isArray(res.checklist_files) ? [...res.checklist_files] : []);
       })
       .catch((err: any) => {
         if (cancelled) return;
@@ -125,6 +127,70 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
       cancelled = true;
     };
   }, [isOpen, restaurantId]);
+
+  const handleUploadFiles = async (fileList: FileList | File[], treatAllAsImages: boolean) => {
+    const arr = Array.from(fileList);
+    if (arr.length === 0) return;
+
+    setIsUploading(true);
+    setErrorMsg('');
+    try {
+      const res = await setupRestaurantService.uploadChecklistFiles(arr);
+      const uploaded = res.files || [];
+      const newImages: string[] = [];
+      const newAttachments: SetupChecklistFileAttachment[] = [];
+      uploaded.forEach((f) => {
+        if (treatAllAsImages || isImageAttachmentUrl(f.url, f.name)) {
+          newImages.push(f.url);
+        } else {
+          newAttachments.push(f);
+        }
+      });
+      if (newImages.length > 0) {
+        setSharedImages((prev) => {
+          const next = [...prev];
+          newImages.forEach((u) => {
+            if (!next.includes(u)) next.push(u);
+          });
+          return next;
+        });
+      }
+      if (newAttachments.length > 0) {
+        setSharedFiles((prev) => [...prev, ...newAttachments]);
+      }
+      setCopiedHint(`Đã tải lên ${uploaded.length} tệp đính kèm!`);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.detail || err?.message || 'Lỗi tải lên tệp đính kèm.');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  // Hỗ trợ bấm Ctrl+V ở bất kỳ vị trí nào khi popup đang mở (giống PIM)
+  useEffect(() => {
+    if (!isOpen || previewImages.length > 0) return;
+    const onWindowPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles: File[] = [];
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            const ext = (item.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '');
+            imageFiles.push(new File([blob], `clipboard_${Date.now()}.${ext}`, { type: item.type }));
+          }
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        handleUploadFiles(imageFiles, true);
+      }
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [isOpen, previewImages.length]);
 
   const completedCount = steps.filter((s) => s.is_completed).length;
   const totalCount = steps.length || 8;
@@ -140,108 +206,26 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
     setSteps((prev) => prev.map((s) => ({ ...s, is_completed: true })));
   };
 
-  const handleNoteChange = (stepOrder: number, note: string) => {
-    setSteps((prev) => prev.map((s) => (s.step_order === stepOrder ? { ...s, note } : s)));
-  };
-
-  const handleUploadForStep = async (
-    stepOrder: number,
-    fileList: FileList | File[],
-    treatAllAsImages: boolean
-  ) => {
-    const arr = Array.from(fileList);
-    if (arr.length === 0) return;
-
-    setUploadingStepOrder(stepOrder);
-    setErrorMsg('');
-    try {
-      const res = await setupRestaurantService.uploadChecklistFiles(arr);
-      const uploaded = res.files || [];
-      setSteps((prev) =>
-        prev.map((st) => {
-          if (st.step_order !== stepOrder) return st;
-          const nextImages = [...st.images];
-          const nextFiles = [...st.files];
-          uploaded.forEach((f) => {
-            if (treatAllAsImages || isImageAttachmentUrl(f.url, f.name)) {
-              if (!nextImages.includes(f.url)) nextImages.push(f.url);
-            } else {
-              nextFiles.push(f);
-            }
-          });
-          return { ...st, images: nextImages, files: nextFiles };
-        })
-      );
-      setCopiedHint(`Đã tải lên ${uploaded.length} tệp cho bước #${stepOrder}`);
-    } catch (err: any) {
-      setErrorMsg(err?.response?.data?.detail || err?.message || 'Lỗi tải lên tệp đính kèm.');
-    } finally {
-      setUploadingStepOrder(null);
-    }
-  };
-
-  const handlePasteInStep = async (stepOrder: number, e: React.ClipboardEvent) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    const imageFiles: File[] = [];
-    for (let i = 0; i < items.length; i += 1) {
-      const item = items[i];
-      if (item.kind === 'file' && item.type.startsWith('image/')) {
-        const blob = item.getAsFile();
-        if (blob) {
-          const ext = (item.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '');
-          imageFiles.push(new File([blob], `clipboard_${Date.now()}.${ext}`, { type: item.type }));
-        }
-      }
-    }
-    if (imageFiles.length > 0) {
-      e.preventDefault();
-      await handleUploadForStep(stepOrder, imageFiles, true);
-    }
-  };
-
-  const handleRemoveImage = (stepOrder: number, idx: number) => {
-    setSteps((prev) =>
-      prev.map((st) =>
-        st.step_order === stepOrder
-          ? { ...st, images: st.images.filter((_, i) => i !== idx) }
-          : st
-      )
-    );
-  };
-
-  const handleRemoveFile = (stepOrder: number, idx: number) => {
-    setSteps((prev) =>
-      prev.map((st) =>
-        st.step_order === stepOrder
-          ? { ...st, files: st.files.filter((_, i) => i !== idx) }
-          : st
-      )
-    );
-  };
-
-  const handleCopyStepNote = async (text: string) => {
-    const ok = await copyToClipboard(text);
+  const handleCopyNoteText = async () => {
+    const ok = await copyToClipboard(sharedNote);
     setCopiedHint(ok ? 'Đã copy ghi chú!' : 'Không thể copy ghi chú.');
   };
 
-  const handleCopyStepEvidence = async (st: SimpleChecklistStep) => {
-    const lines: string[] = [`${st.step_order}. ${st.title}`];
-    if (st.note.trim()) {
-      lines.push(`Ghi chú: ${st.note.trim()}`);
+  const handleCopyAllEvidence = async () => {
+    const lines: string[] = [];
+    if (sharedNote.trim()) {
+      lines.push(`Ghi chú: ${sharedNote.trim()}`);
     }
-    if (st.images.length > 0) {
-      lines.push(`Ảnh đính kèm (${st.images.length}):`);
-      st.images.forEach((u) => lines.push(`${window.location.origin}${u}`));
+    if (sharedImages.length > 0) {
+      lines.push(`Ảnh đính kèm (${sharedImages.length}):`);
+      sharedImages.forEach((u) => lines.push(`${window.location.origin}${u}`));
     }
-    if (st.files.length > 0) {
-      lines.push(`File đính kèm (${st.files.length}):`);
-      st.files.forEach((f: SetupChecklistFileAttachment) =>
-        lines.push(`${f.name}: ${window.location.origin}${f.url}`)
-      );
+    if (sharedFiles.length > 0) {
+      lines.push(`File đính kèm (${sharedFiles.length}):`);
+      sharedFiles.forEach((f) => lines.push(`${f.name}: ${window.location.origin}${f.url}`));
     }
     const ok = await copyToClipboard(lines.join('\n'));
-    setCopiedHint(ok ? 'Đã copy toàn bộ bằng chứng!' : 'Không thể copy bằng chứng.');
+    setCopiedHint(ok ? 'Đã copy toàn bộ ghi chú & link bằng chứng!' : 'Không thể copy bằng chứng.');
   };
 
   const handleCopyImage = async (imgUrl: string) => {
@@ -273,10 +257,15 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
           id: s.id,
           step_order: s.step_order,
           is_completed: s.is_completed,
-          note: s.note,
-          images: s.images,
-          files: s.files,
-        }))
+          note: '',
+          images: [],
+          files: [],
+        })),
+        {
+          checklist_note: sharedNote,
+          checklist_images: sharedImages,
+          checklist_files: sharedFiles,
+        }
       );
       onSaved(updated);
       onClose();
@@ -289,6 +278,7 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
 
   const displayResName = data?.restaurant_name || restaurantName || '';
   const allCompletedNow = completedCount === totalCount && totalCount > 0;
+  const hasEvidence = sharedNote.trim().length > 0 || sharedImages.length > 0 || sharedFiles.length > 0;
 
   return (
     <>
@@ -296,7 +286,7 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
         isOpen={isOpen}
         onClose={() => !saving && onClose()}
         title={`Cập Nhật Checklist Setup: ${displayResName}`}
-        maxWidth="760px"
+        maxWidth="720px"
         footer={
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '10px', flexWrap: 'wrap' }}>
             <div style={{ fontSize: '12px', fontWeight: 600, color: allCompletedNow ? '#15803d' : 'var(--text-secondary)' }}>
@@ -310,7 +300,7 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
               <Button
                 variant="primary"
                 onClick={handleSave}
-                disabled={saving || loading || uploadingStepOrder !== null}
+                disabled={saving || loading || isUploading}
               >
                 {saving ? 'Đang lưu...' : '✓ Lưu Cập Nhật'}
               </Button>
@@ -318,7 +308,6 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
           </div>
         }
       >
-        {/* Hidden shared file inputs */}
         <input
           ref={imageInputRef}
           type="file"
@@ -326,9 +315,8 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
           accept="image/*"
           style={{ display: 'none' }}
           onChange={(e) => {
-            const targetStep = activeUploadStepRef.current;
-            if (targetStep !== null && e.target.files && e.target.files.length > 0) {
-              handleUploadForStep(targetStep, e.target.files, true);
+            if (e.target.files && e.target.files.length > 0) {
+              handleUploadFiles(e.target.files, true);
             }
             e.target.value = '';
           }}
@@ -339,9 +327,8 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
           multiple
           style={{ display: 'none' }}
           onChange={(e) => {
-            const targetStep = activeUploadStepRef.current;
-            if (targetStep !== null && e.target.files && e.target.files.length > 0) {
-              handleUploadForStep(targetStep, e.target.files, false);
+            if (e.target.files && e.target.files.length > 0) {
+              handleUploadFiles(e.target.files, false);
             }
             e.target.value = '';
           }}
@@ -466,426 +453,409 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
               </button>
             </div>
 
-            {/* Danh sách 8 hạng mục checklist kiểu PIM */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {steps.map((step) => {
-                const isUploadingThis = uploadingStepOrder === step.step_order;
-                const hasEvidence =
-                  step.note.trim().length > 0 || step.images.length > 0 || step.files.length > 0;
-
-                return (
-                  <div
-                    key={step.step_order}
-                    onPaste={(e) => handlePasteInStep(step.step_order, e)}
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '8px',
-                      border: `1px solid ${step.is_completed ? '#86EFAC' : 'var(--border-color)'}`,
-                      backgroundColor: 'var(--bg-primary)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '10px',
-                    }}
-                  >
-                    {/* Tiêu đề mục + thông tin người hoàn thành */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {step.step_order}. {step.title}
+            {/* 8 hạng mục checklist kiểu PIM — gọn nhẹ, chỉ chọn Chưa Hoàn Thành / Hoàn Thành */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {steps.map((step) => (
+                <div key={step.step_order}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                    <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {step.step_order}. {step.title}
+                    </label>
+                    {step.is_completed && step.completed_by && (
+                      <span style={{ fontSize: '11px', color: '#15803d', fontWeight: 600 }}>
+                        ✓ {step.completed_by}
+                        {step.completed_at ? ` • ${formatDisplayDateTime(step.completed_at)}` : ''}
                       </span>
-                      {step.is_completed && step.completed_by && (
-                        <span style={{ fontSize: '11px', color: '#15803d', fontWeight: 600 }}>
-                          ✓ {step.completed_by}
-                          {step.completed_at ? ` • ${formatDisplayDateTime(step.completed_at)}` : ''}
-                        </span>
-                      )}
-                    </div>
+                    )}
+                  </div>
 
-                    {/* 2 nút chọn trạng thái: Chưa Hoàn Thành / Hoàn Thành (y hệt PIM) */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStep(step.step_order, false)}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          border: `2px solid ${!step.is_completed ? 'var(--color-primary)' : 'var(--border-color)'}`,
-                          backgroundColor: !step.is_completed ? 'var(--color-primary-subtle)' : 'var(--bg-primary)',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          fontWeight: !step.is_completed ? 700 : 500,
-                          fontSize: '12.5px',
-                          color: 'var(--text-primary)',
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        <Clock
-                          size={16}
-                          style={{ color: !step.is_completed ? 'var(--color-primary-hover)' : 'var(--text-muted)' }}
-                        />
-                        <span>Chưa Hoàn Thành</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStep(step.step_order, true)}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          border: `2px solid ${step.is_completed ? 'var(--color-success)' : 'var(--border-color)'}`,
-                          backgroundColor: step.is_completed ? 'var(--color-success-bg)' : 'var(--bg-primary)',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          fontWeight: step.is_completed ? 700 : 500,
-                          fontSize: '12.5px',
-                          color: step.is_completed ? 'var(--color-success-text)' : 'var(--text-primary)',
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        <CheckCircle2
-                          size={16}
-                          style={{ color: step.is_completed ? 'var(--color-success)' : 'var(--text-muted)' }}
-                        />
-                        <span>Hoàn Thành</span>
-                      </button>
-                    </div>
-
-                    {/* Ô ghi chú + đính kèm ảnh / file cho bước này */}
-                    <div
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStep(step.step_order, false)}
                       style={{
-                        padding: '10px',
-                        borderRadius: '6px',
-                        backgroundColor: 'var(--bg-secondary)',
-                        border: '1px solid var(--border-color)',
+                        padding: '10px 14px',
+                        borderRadius: 'var(--radius-md)',
+                        border: `2px solid ${!step.is_completed ? 'var(--color-primary)' : 'var(--border-color)'}`,
+                        backgroundColor: !step.is_completed ? 'var(--color-primary-subtle)' : 'var(--bg-primary)',
+                        cursor: 'pointer',
                         display: 'flex',
-                        flexDirection: 'column',
+                        alignItems: 'center',
                         gap: '8px',
+                        fontWeight: !step.is_completed ? 700 : 500,
+                        fontSize: '13px',
+                        color: 'var(--text-primary)',
+                        transition: 'all var(--transition-fast)',
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                          Ghi chú &amp; Đính kèm (Ảnh / File)
-                        </span>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          {step.note.trim() && (
-                            <button
-                              type="button"
-                              onClick={() => handleCopyStepNote(step.note)}
-                              style={{
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                color: 'var(--text-primary)',
-                                backgroundColor: 'var(--bg-primary)',
-                                border: '1px solid var(--border-color)',
-                                borderRadius: '4px',
-                                padding: '2px 7px',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                              }}
-                            >
-                              <Copy size={11} />
-                              <span>Copy note</span>
-                            </button>
-                          )}
-                          {hasEvidence && (
-                            <button
-                              type="button"
-                              onClick={() => handleCopyStepEvidence(step)}
-                              style={{
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                color: '#1D4ED8',
-                                backgroundColor: '#EFF6FF',
-                                border: '1px solid #BFDBFE',
-                                borderRadius: '4px',
-                                padding: '2px 7px',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                              }}
-                            >
-                              <Copy size={11} />
-                              <span>Copy bằng chứng</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                      <Clock
+                        size={17}
+                        style={{ color: !step.is_completed ? 'var(--color-primary-hover)' : 'var(--text-muted)' }}
+                      />
+                      <span>Chưa Hoàn Thành</span>
+                    </button>
 
-                      <textarea
-                        rows={2}
-                        value={step.note}
-                        onChange={(e) => handleNoteChange(step.step_order, e.target.value)}
-                        onPaste={(e) => handlePasteInStep(step.step_order, e)}
-                        placeholder={`Ghi chú cho mục ${step.step_order}... (Ctrl+V để dán ảnh trực tiếp)`}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStep(step.step_order, true)}
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: 'var(--radius-md)',
+                        border: `2px solid ${step.is_completed ? 'var(--color-success)' : 'var(--border-color)'}`,
+                        backgroundColor: step.is_completed ? 'var(--color-success-bg)' : 'var(--bg-primary)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        fontWeight: step.is_completed ? 700 : 500,
+                        fontSize: '13px',
+                        color: step.is_completed ? 'var(--color-success-text)' : 'var(--text-primary)',
+                        transition: 'all var(--transition-fast)',
+                      }}
+                    >
+                      <CheckCircle2
+                        size={17}
+                        style={{ color: step.is_completed ? 'var(--color-success)' : 'var(--text-muted)' }}
+                      />
+                      <span>Hoàn Thành</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* 1 Khung Ghi Chú & Đính Kèm Bằng Chứng duy nhất ở cuối Popup (giống PIM) */}
+            <div
+              style={{
+                padding: '12px',
+                borderRadius: '8px',
+                border: '1px solid #FDE68A',
+                backgroundColor: '#FFFBEB',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                <label style={{ fontSize: '13px', fontWeight: 700, color: '#92400E', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <AlertCircle size={15} color="#D97706" />
+                  <span>9. Ghi Chú &amp; Đính Kèm Bằng Chứng (Ảnh / File)</span>
+                </label>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {sharedNote.trim() && (
+                    <button
+                      type="button"
+                      onClick={handleCopyNoteText}
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        color: '#92400E',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #FCD34D',
+                        borderRadius: '4px',
+                        padding: '3px 8px',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                      }}
+                    >
+                      <Copy size={11} />
+                      <span>Copy note</span>
+                    </button>
+                  )}
+                  {hasEvidence && (
+                    <button
+                      type="button"
+                      onClick={handleCopyAllEvidence}
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: '#1D4ED8',
+                        backgroundColor: '#EFF6FF',
+                        border: '1px solid #BFDBFE',
+                        borderRadius: '4px',
+                        padding: '3px 8px',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                      }}
+                    >
+                      <Copy size={11} />
+                      <span>Copy bằng chứng</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <textarea
+                rows={3}
+                value={sharedNote}
+                onChange={(e) => setSharedNote(e.target.value)}
+                placeholder="Nhập ghi chú Setup NH (nếu có)... — Có thể bấm Ctrl+V bất kỳ lúc nào trong cửa sổ này để dán ảnh bằng chứng!"
+                style={{
+                  width: '100%',
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #FCD34D',
+                  backgroundColor: '#FFFFFF',
+                  color: 'var(--text-primary)',
+                  fontSize: '12.5px',
+                  lineHeight: 1.45,
+                  resize: 'vertical',
+                  outline: 'none',
+                  fontFamily: 'inherit',
+                }}
+              />
+
+              {/* Thanh công cụ đính kèm Ảnh & File */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() => imageInputRef.current?.click()}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '5px 10px',
+                    borderRadius: '5px',
+                    border: '1px solid #FCA5A5',
+                    backgroundColor: '#FFFFFF',
+                    color: '#B91C1C',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: isUploading ? 'wait' : 'pointer',
+                  }}
+                >
+                  <ImageIcon size={13} />
+                  <span>{isUploading ? 'Đang tải...' : '+ Thêm Ảnh (Ctrl+V)'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '5px 10px',
+                    borderRadius: '5px',
+                    border: '1px solid #93C5FD',
+                    backgroundColor: '#FFFFFF',
+                    color: '#1D4ED8',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: isUploading ? 'wait' : 'pointer',
+                  }}
+                >
+                  <Paperclip size={13} />
+                  <span>{isUploading ? 'Đang tải...' : '+ Đính Kèm File'}</span>
+                </button>
+              </div>
+
+              {/* Danh sách ảnh đính kèm */}
+              {sharedImages.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                    padding: '8px',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '6px',
+                    border: '1px solid #FDE68A',
+                  }}
+                >
+                  {sharedImages.map((imgUrl, idx) => (
+                    <div
+                      key={`${imgUrl}-${idx}`}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                        width: '92px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: 'relative',
+                          width: '92px',
+                          height: '76px',
+                          borderRadius: '6px',
+                          border: '1px solid #CBD5E1',
+                          overflow: 'hidden',
+                          backgroundColor: '#F8FAFC',
+                        }}
+                      >
+                        <img
+                          src={imgUrl}
+                          alt={`Ảnh đính kèm ${idx + 1}`}
+                          onClick={() => {
+                            setPreviewImages(sharedImages);
+                            setPreviewIndex(idx);
+                          }}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'zoom-in' }}
+                        />
+                        <button
+                          type="button"
+                          title="Xóa ảnh"
+                          onClick={() => setSharedImages((prev) => prev.filter((_, i) => i !== idx))}
+                          style={{
+                            position: 'absolute',
+                            top: '3px',
+                            right: '3px',
+                            width: '18px',
+                            height: '18px',
+                            borderRadius: '50%',
+                            border: 'none',
+                            backgroundColor: 'rgba(220,38,38,0.9)',
+                            color: '#fff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Trash2 size={10} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyImage(imgUrl)}
                         style={{
                           width: '100%',
-                          padding: '7px 10px',
-                          borderRadius: '6px',
-                          border: '1px solid var(--border-color)',
-                          backgroundColor: 'var(--bg-primary)',
-                          color: 'var(--text-primary)',
-                          fontSize: '12px',
-                          lineHeight: 1.45,
-                          resize: 'vertical',
-                          outline: 'none',
-                          fontFamily: 'inherit',
+                          padding: '2px 4px',
+                          borderRadius: '4px',
+                          border: '1px solid #CBD5E1',
+                          backgroundColor: '#FFFFFF',
+                          color: '#0F172A',
+                          fontSize: '10.5px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '3px',
                         }}
-                      />
+                      >
+                        <Copy size={10} />
+                        <span>Copy ảnh</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-                      {/* Nút thêm ảnh / file */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {/* Danh sách file đính kèm */}
+              {sharedFiles.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  {sharedFiles.map((f, idx) => (
+                    <div
+                      key={`${f.url}-${idx}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '5px 8px',
+                        borderRadius: '5px',
+                        border: '1px solid #CBD5E1',
+                        backgroundColor: '#FFFFFF',
+                        fontSize: '11.5px',
+                      }}
+                    >
+                      <a
+                        href={f.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          color: '#1D4ED8',
+                          fontWeight: 600,
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <Paperclip size={12} />
+                        <span>{f.name}</span>
+                        <ExternalLink size={11} />
+                        {f.size ? (
+                          <span style={{ color: '#64748B', fontWeight: 400 }}>
+                            ({(f.size / 1024).toFixed(1)} KB)
+                          </span>
+                        ) : null}
+                      </a>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
                         <button
                           type="button"
-                          disabled={isUploadingThis}
-                          onClick={() => {
-                            activeUploadStepRef.current = step.step_order;
-                            imageInputRef.current?.click();
-                          }}
+                          onClick={() => handleCopyFileLink(f.url)}
+                          title="Copy đường dẫn file"
                           style={{
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            border: '1px solid #CBD5E1',
+                            backgroundColor: '#F8FAFC',
+                            color: '#0F172A',
+                            fontSize: '10.5px',
+                            cursor: 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '5px',
-                            padding: '4px 9px',
-                            borderRadius: '5px',
-                            border: '1px solid #FCA5A5',
-                            backgroundColor: 'var(--bg-primary)',
-                            color: '#B91C1C',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                            cursor: isUploadingThis ? 'wait' : 'pointer',
+                            gap: '3px',
                           }}
                         >
-                          <ImageIcon size={13} />
-                          <span>{isUploadingThis ? 'Đang tải...' : '+ Thêm Ảnh (Ctrl+V)'}</span>
+                          <Copy size={10} />
+                          <span>Copy link</span>
                         </button>
-
-                        <button
-                          type="button"
-                          disabled={isUploadingThis}
-                          onClick={() => {
-                            activeUploadStepRef.current = step.step_order;
-                            fileInputRef.current?.click();
-                          }}
+                        <a
+                          href={f.url}
+                          download={f.name}
+                          title="Tải về"
                           style={{
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            border: '1px solid #CBD5E1',
+                            backgroundColor: '#F8FAFC',
+                            color: '#0F172A',
+                            fontSize: '10.5px',
+                            textDecoration: 'none',
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '5px',
-                            padding: '4px 9px',
-                            borderRadius: '5px',
-                            border: '1px solid #93C5FD',
-                            backgroundColor: 'var(--bg-primary)',
-                            color: '#1D4ED8',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                            cursor: isUploadingThis ? 'wait' : 'pointer',
+                            gap: '3px',
                           }}
                         >
-                          <Paperclip size={13} />
-                          <span>{isUploadingThis ? 'Đang tải...' : '+ Đính Kèm File'}</span>
+                          <Download size={10} />
+                          <span>Tải</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setSharedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                          title="Xóa file"
+                          style={{
+                            padding: '2px 5px',
+                            borderRadius: '4px',
+                            border: '1px solid #FECACA',
+                            backgroundColor: '#FEF2F2',
+                            color: '#DC2626',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Trash2 size={11} />
                         </button>
                       </div>
-
-                      {/* Danh sách hình ảnh đã đính kèm */}
-                      {step.images.length > 0 && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '4px' }}>
-                          {step.images.map((imgUrl, idx) => (
-                            <div
-                              key={`${imgUrl}-${idx}`}
-                              style={{
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                gap: '4px',
-                                width: '88px',
-                              }}
-                            >
-                              <div
-                                style={{
-                                  position: 'relative',
-                                  width: '88px',
-                                  height: '68px',
-                                  borderRadius: '6px',
-                                  border: '1px solid var(--border-color)',
-                                  overflow: 'hidden',
-                                  backgroundColor: '#F8FAFC',
-                                }}
-                              >
-                                <img
-                                  src={imgUrl}
-                                  alt={`Bước ${step.step_order} - ảnh ${idx + 1}`}
-                                  onClick={() => {
-                                    setPreviewImages(step.images);
-                                    setPreviewIndex(idx);
-                                    setPreviewTitle(`${step.step_order}. ${step.title}`);
-                                  }}
-                                  style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'zoom-in' }}
-                                />
-                                <button
-                                  type="button"
-                                  title="Xóa ảnh"
-                                  onClick={() => handleRemoveImage(step.step_order, idx)}
-                                  style={{
-                                    position: 'absolute',
-                                    top: '3px',
-                                    right: '3px',
-                                    width: '18px',
-                                    height: '18px',
-                                    borderRadius: '50%',
-                                    border: 'none',
-                                    backgroundColor: 'rgba(220,38,38,0.9)',
-                                    color: '#fff',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <Trash2 size={10} />
-                                </button>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyImage(imgUrl)}
-                                style={{
-                                  width: '100%',
-                                  padding: '2px 4px',
-                                  borderRadius: '4px',
-                                  border: '1px solid var(--border-color)',
-                                  backgroundColor: 'var(--bg-primary)',
-                                  color: 'var(--text-primary)',
-                                  fontSize: '10.5px',
-                                  fontWeight: 600,
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  gap: '3px',
-                                }}
-                              >
-                                <Copy size={10} />
-                                <span>Copy ảnh</span>
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Danh sách file đính kèm */}
-                      {step.files.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginTop: '4px' }}>
-                          {step.files.map((f, idx) => (
-                            <div
-                              key={`${f.url}-${idx}`}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: '8px',
-                                padding: '5px 8px',
-                                borderRadius: '5px',
-                                border: '1px solid var(--border-color)',
-                                backgroundColor: 'var(--bg-primary)',
-                                fontSize: '11.5px',
-                              }}
-                            >
-                              <a
-                                href={f.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                style={{
-                                  color: '#1D4ED8',
-                                  fontWeight: 600,
-                                  textDecoration: 'none',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                <Paperclip size={12} />
-                                <span>{f.name}</span>
-                                <ExternalLink size={11} />
-                                {f.size ? (
-                                  <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>
-                                    ({(f.size / 1024).toFixed(1)} KB)
-                                  </span>
-                                ) : null}
-                              </a>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopyFileLink(f.url)}
-                                  title="Copy đường dẫn file"
-                                  style={{
-                                    padding: '2px 6px',
-                                    borderRadius: '4px',
-                                    border: '1px solid var(--border-color)',
-                                    backgroundColor: 'var(--bg-secondary)',
-                                    color: 'var(--text-primary)',
-                                    fontSize: '10.5px',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '3px',
-                                  }}
-                                >
-                                  <Copy size={10} />
-                                  <span>Copy link</span>
-                                </button>
-                                <a
-                                  href={f.url}
-                                  download={f.name}
-                                  title="Tải về"
-                                  style={{
-                                    padding: '2px 6px',
-                                    borderRadius: '4px',
-                                    border: '1px solid var(--border-color)',
-                                    backgroundColor: 'var(--bg-secondary)',
-                                    color: 'var(--text-primary)',
-                                    fontSize: '10.5px',
-                                    textDecoration: 'none',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '3px',
-                                  }}
-                                >
-                                  <Download size={10} />
-                                  <span>Tải</span>
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveFile(step.step_order, idx)}
-                                  title="Xóa file"
-                                  style={{
-                                    padding: '2px 5px',
-                                    borderRadius: '4px',
-                                    border: '1px solid #FECACA',
-                                    backgroundColor: '#FEF2F2',
-                                    color: '#DC2626',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                  }}
-                                >
-                                  <Trash2 size={11} />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
-                  </div>
-                );
-              })}
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -896,7 +866,7 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
         <Modal
           isOpen={previewImages.length > 0}
           onClose={() => setPreviewImages([])}
-          title={`Ảnh đính kèm (${previewIndex + 1}/${previewImages.length}) — ${previewTitle}`}
+          title={`Ảnh đính kèm (${previewIndex + 1}/${previewImages.length}) — ${displayResName}`}
           maxWidth="820px"
           footer={
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>

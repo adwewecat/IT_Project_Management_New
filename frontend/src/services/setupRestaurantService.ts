@@ -241,14 +241,22 @@ export const setupRestaurantService = {
     return response.data;
   },
 
-  // 21. Lưu cập nhật 8 bước checklist (hoàn thành / chưa hoàn thành, ghi chú, ảnh, file)
+  // 21. Lưu cập nhật 8 bước checklist (hoàn thành / chưa hoàn thành + 1 ghi chú, ảnh, file dùng chung)
   saveSimpleChecklist: async (
     restaurantId: number,
-    steps: SimpleChecklistStepUpdate[]
+    steps: SimpleChecklistStepUpdate[],
+    sharedEvidence?: {
+      checklist_note?: string;
+      checklist_images?: string[];
+      checklist_files?: SetupChecklistFileAttachment[];
+    }
   ): Promise<SimpleChecklistResponse> => {
     const response = await apiClient.put<SimpleChecklistResponse>(
       `/setup-restaurants/${restaurantId}/simple-checklist`,
-      { steps }
+      {
+        steps,
+        ...(sharedEvidence ?? {}),
+      }
     );
     return response.data;
   },

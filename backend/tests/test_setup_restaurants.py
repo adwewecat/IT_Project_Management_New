@@ -103,7 +103,12 @@ def test_setup_restaurant_crud_and_completion_rule(admin_token):
 
         save_partial = client.put(
             f"/api/v1/setup-restaurants/{res_id}/simple-checklist",
-            json={"steps": steps_payload_partial},
+            json={
+                "steps": steps_payload_partial,
+                "checklist_note": "Đã tạo tài khoản và gửi mail NH",
+                "checklist_images": ["/uploads/setup_checklist/sample_note.png"],
+                "checklist_files": [{"name": "huong_dan.pdf", "url": "/uploads/setup_checklist/huong_dan.pdf", "size": 2048}],
+            },
             headers=headers,
         )
         assert save_partial.status_code == 200
@@ -112,10 +117,10 @@ def test_setup_restaurant_crud_and_completion_rule(admin_token):
         assert sp_data["is_all_completed"] is False
         assert sp_data["trangthai"] == "Mới - Đang Setup"
         assert sp_data["steps"][0]["is_completed"] is True
-        assert sp_data["steps"][0]["note"] == "Đã tạo tài khoản và gửi mail NH"
-        assert sp_data["steps"][0]["images"] == ["/uploads/setup_checklist/sample_note.png"]
-        assert len(sp_data["steps"][0]["files"]) == 1
-        assert sp_data["steps"][0]["files"][0]["name"] == "huong_dan.pdf"
+        assert sp_data["checklist_note"] == "Đã tạo tài khoản và gửi mail NH"
+        assert sp_data["checklist_images"] == ["/uploads/setup_checklist/sample_note.png"]
+        assert len(sp_data["checklist_files"]) == 1
+        assert sp_data["checklist_files"][0]["name"] == "huong_dan.pdf"
 
         # 5. Complete all 8 steps -> restaurant automatically becomes "Đã Hoàn Thành"
         steps_payload_all = [

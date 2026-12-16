@@ -336,6 +336,9 @@ class SimpleChecklistStepUpdateItem(BaseModel):
 
 class SimpleChecklistSaveRequest(BaseModel):
     steps: List[SimpleChecklistStepUpdateItem]
+    checklist_note: Optional[str] = None
+    checklist_images: Optional[List[str]] = None
+    checklist_files: Optional[List[SetupChecklistFileAttachment]] = None
 
 
 class SimpleChecklistResponse(BaseModel):
@@ -350,6 +353,9 @@ class SimpleChecklistResponse(BaseModel):
     completed_steps: int = 0
     progress_percent: float = 0.0
     is_all_completed: bool = False
+    checklist_note: str = ""
+    checklist_images: List[str] = []
+    checklist_files: List[SetupChecklistFileAttachment] = []
     steps: List[SimpleChecklistStepOut] = []
 
 

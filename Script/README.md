@@ -128,10 +128,10 @@ npm run dev
      + Modal/Popup co giãn full-width (`max-height: 94vh`, `margin: 8px`), chân trang có `flex-wrap: wrap`.
      + Tuyệt đối không hard-code `min-width > 360px` gây tràn viewport.
 
-### [2026-12-16] - Thiết Kế Lại Popup Checklist Setup NH Mới Theo Phong Cách Gọn Nhẹ Kiểu PIM (8 Hạng Mục Cố Định, Ghi Chú/Ảnh/File Từng Bước)
+### [2026-12-16] - Thiết Kế Lại Popup Checklist Setup NH Mới Theo Phong Cách Gọn Nhẹ Kiểu PIM (8 Hạng Mục Cố Định, 1 Khung Ghi Chú/Ảnh/File Dùng Chung)
 - **Yêu cầu người dùng**:
   - Khi bấm `Checklist` tại màn hình `Setup NH Mới`, bỏ toàn bộ cấu trúc 7 nhóm / 83 task và các nút `Sổ Tay Setup (SOP)`, `+ Thêm Task / Nhóm`, `Nhập Excel`, `Xuất Excel`, thanh lọc bên trong popup.
-  - Thay bằng popup gọn nhẹ kiểu PIM với đúng 8 dòng cố định (`1. Tạo Tài khoản gửi tới nhà hàng` .. `8. Điền thông tin Ngày Khai Trương , mã SAP, Mã RK7,..... Lên Web IT`), mỗi dòng chọn `Chưa Hoàn Thành` / `Hoàn Thành` kèm ô nhập ghi chú và đính kèm hình ảnh (`Ctrl+V` / upload), file đính kèm (hỗ trợ Copy note / Copy ảnh / Copy link / Tải về / Copy bằng chứng).
+  - Thay bằng popup gọn nhẹ kiểu PIM với đúng 8 dòng cố định (`1. Tạo Tài khoản gửi tới nhà hàng` .. `8. Điền thông tin Ngày Khai Trương , mã SAP, Mã RK7,..... Lên Web IT`), mỗi dòng chỉ chọn `Chưa Hoàn Thành` / `Hoàn Thành`, và **duy nhất 1 khung bên dưới** để nhập ghi chú, `+ Thêm Ảnh (Ctrl+V)` và `+ Đính Kèm File` (hỗ trợ `Copy note` / `Copy ảnh` / `Copy link` / `Tải` / `Copy bằng chứng`).
   - Chỉ khi hoàn thành đủ 8/8 mục mới chuyển nhà hàng sang `Đã Hoàn Thành` và sang tab `Đã Hoàn Thành`.
 - **Thay đổi kỹ thuật**:
   - **Database**: Tạo bảng `dbo.SETUP_NH_CHECKLIST_STEPS` (`IX_SETUP_NH_CHECKLIST_STEPS_NH`) tại `backend/app/models/setup_restaurant.py`, `backend/app/main.py` (`lifespan`), `Script/Full_SCRIPT_SQL_TABLE.sql`, và đã tạo trực tiếp trên SQL Server local & Production `.25` (`172.16.8.25:1433`, `ITDEPT`).

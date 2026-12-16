@@ -160,6 +160,24 @@ def get_simple_checklist(db: Session, res_id: int) -> SimpleChecklistResponse:
     progress_percent = round(completed_steps / total_steps * 100, 1) if total_steps > 0 else 0.0
     is_all_completed = total_steps > 0 and completed_steps == total_steps
 
+    # Gom ghi chú, ảnh và file dùng chung (ưu tiên lưu tại bước 1 hoặc gộp các bước cũ nếu có)
+    note_parts: List[str] = []
+    shared_images: List[str] = []
+    seen_images = set()
+    shared_files: List[SetupChecklistFileAttachment] = []
+    seen_file_urls = set()
+    for st in step_outs:
+        if st.note and st.note.strip():
+            note_parts.append(st.note.strip())
+        for img_url in st.images:
+            if img_url not in seen_images:
+                seen_images.add(img_url)
+                shared_images.append(img_url)
+        for f_att in st.files:
+            if f_att.url not in seen_file_urls:
+                seen_file_urls.add(f_att.url)
+                shared_files.append(f_att)
+
     return SimpleChecklistResponse(
         restaurant_id=restaurant.id,
         restaurant_name=restaurant.TEN_NH or "",
@@ -172,6 +190,9 @@ def get_simple_checklist(db: Session, res_id: int) -> SimpleChecklistResponse:
         completed_steps=completed_steps,
         progress_percent=progress_percent,
         is_all_completed=is_all_completed,
+        checklist_note="\n".join(note_parts),
+        checklist_images=shared_images,
+        checklist_files=shared_files,
         steps=step_outs,
     )
 
@@ -184,7 +205,7 @@ def save_simple_checklist(
 ) -> SimpleChecklistResponse:
     """
     Lưu toàn bộ cập nhật 8 bước checklist (trạng thái Hoàn Thành / Chưa Hoàn Thành,
-    ghi chú, ảnh chụp, file đính kèm). Chỉ chuyển sang 'Đã Hoàn Thành' khi đủ 8/8 bước hoàn thành.
+    cùng ghi chú, ảnh chụp, file đính kèm dùng chung). Chỉ chuyển sang 'Đã Hoàn Thành' khi đủ 8/8 bước hoàn thành.
     """
     restaurant = db.get(ListSetupNhNew, res_id)
     if not restaurant:
@@ -194,6 +215,11 @@ def save_simple_checklist(
     by_order = {s.step_order: s for s in steps}
     by_id = {s.id: s for s in steps}
     now = datetime.now()
+    has_shared_payload = (
+        payload.checklist_note is not None
+        or payload.checklist_images is not None
+        or payload.checklist_files is not None
+    )
 
     for item in payload.steps:
         target = by_id.get(item.id) if item.id else None
@@ -214,17 +240,40 @@ def save_simple_checklist(
                 target.completed_by = None
                 target.completed_at = None
 
-        target.note = (item.note or "").strip()
-        cleaned_images = [str(u).strip() for u in (item.images or []) if str(u).strip()]
-        target.images_json = json.dumps(cleaned_images, ensure_ascii=False) if cleaned_images else ""
+        if has_shared_payload:
+            target.note = ""
+            target.images_json = ""
+            target.files_json = ""
+        else:
+            target.note = (item.note or "").strip()
+            cleaned_images = [str(u).strip() for u in (item.images or []) if str(u).strip()]
+            target.images_json = json.dumps(cleaned_images, ensure_ascii=False) if cleaned_images else ""
 
-        cleaned_files = [
-            {"name": f.name, "url": f.url.strip(), "size": f.size}
-            for f in (item.files or [])
-            if f.url and f.url.strip()
-        ]
-        target.files_json = json.dumps(cleaned_files, ensure_ascii=False) if cleaned_files else ""
+            cleaned_files = [
+                {"name": f.name, "url": f.url.strip(), "size": f.size}
+                for f in (item.files or [])
+                if f.url and f.url.strip()
+            ]
+            target.files_json = json.dumps(cleaned_files, ensure_ascii=False) if cleaned_files else ""
         target.updated_at = now
+
+    if has_shared_payload:
+        anchor_step = by_order.get(1) or (steps[0] if steps else None)
+        if anchor_step is not None:
+            anchor_step.note = (payload.checklist_note or "").strip()
+            cleaned_shared_imgs = [str(u).strip() for u in (payload.checklist_images or []) if str(u).strip()]
+            anchor_step.images_json = (
+                json.dumps(cleaned_shared_imgs, ensure_ascii=False) if cleaned_shared_imgs else ""
+            )
+            cleaned_shared_files = [
+                {"name": f.name, "url": f.url.strip(), "size": f.size}
+                for f in (payload.checklist_files or [])
+                if f.url and f.url.strip()
+            ]
+            anchor_step.files_json = (
+                json.dumps(cleaned_shared_files, ensure_ascii=False) if cleaned_shared_files else ""
+            )
+            anchor_step.updated_at = now
 
     all_done = len(steps) > 0 and all(bool(s.is_completed) for s in steps)
     restaurant.TRANGTHAI = "Đã Hoàn Thành" if all_done else "Mới - Đang Setup"
