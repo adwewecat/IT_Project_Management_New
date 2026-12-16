@@ -170,6 +170,7 @@ export const SetupChecklistPopupModal: React.FC<SetupChecklistPopupModalProps> =
   useEffect(() => {
     if (!isOpen || previewImages.length > 0) return;
     const onWindowPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return;
       const items = e.clipboardData?.items;
       if (!items) return;
       const imageFiles: File[] = [];

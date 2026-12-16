@@ -128,6 +128,10 @@ npm run dev
      + Modal/Popup co giãn full-width (`max-height: 94vh`, `margin: 8px`), chân trang có `flex-wrap: wrap`.
      + Tuyệt đối không hard-code `min-width > 360px` gây tràn viewport.
 
+### [2026-12-16] - Sửa Lỗi Dán Ảnh `Ctrl+V` Bị Nhân Đôi (Double 2 Hình) Trong Popup Cập Nhật PIM (`PimPage.tsx`)
+- **Nguyên nhân**: `handlePasteSetupImages` trên vùng Dropzone Mục 4 thiếu `e.stopPropagation()`, làm sự kiện `paste` nổi bọt lên `window` và chạy tiếp `handleGlobalWindowPaste` lần thứ 2.
+- **Khắc phục**: Thêm `e.stopPropagation()` và kiểm tra `if (e.defaultPrevented) return` ở tất cả listener `paste` tại `PimPage.tsx` và `SetupChecklistPopupModal.tsx`. Build lại `frontend/dist` và kiểm thử Playwright xác nhận dán 1 ảnh ra đúng 1 hình (`0` lỗi console).
+
 ### [2026-12-16] - Thiết Kế Lại Popup Checklist Setup NH Mới Theo Phong Cách Gọn Nhẹ Kiểu PIM (8 Hạng Mục Cố Định, 1 Khung Ghi Chú/Ảnh/File Dùng Chung)
 - **Yêu cầu người dùng**:
   - Khi bấm `Checklist` tại màn hình `Setup NH Mới`, bỏ toàn bộ cấu trúc 7 nhóm / 83 task và các nút `Sổ Tay Setup (SOP)`, `+ Thêm Task / Nhóm`, `Nhập Excel`, `Xuất Excel`, thanh lọc bên trong popup.

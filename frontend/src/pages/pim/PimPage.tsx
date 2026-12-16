@@ -703,8 +703,9 @@ export const PimPage: React.FC = () => {
     }
   };
 
-  // Bắt sự kiện Paste Clipboard (Ctrl + V)
+  // Bắt sự kiện Paste Clipboard (Ctrl + V) tại vùng Dropzone
   const handlePasteSetupImages = async (e: React.ClipboardEvent) => {
+    if (e.defaultPrevented) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     const pastedFiles: File[] = [];
@@ -716,6 +717,7 @@ export const PimPage: React.FC = () => {
     }
     if (pastedFiles.length > 0) {
       e.preventDefault();
+      e.stopPropagation();
       await handleUploadSetupFiles(pastedFiles);
     }
   };
@@ -791,6 +793,7 @@ export const PimPage: React.FC = () => {
 
   // Paste ảnh vào phần Ghi chú (trong textarea hoặc vùng dán ảnh note)
   const handlePasteNoteImages = async (e: React.ClipboardEvent) => {
+    if (e.defaultPrevented) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     const pastedImages: File[] = [];
@@ -858,6 +861,7 @@ export const PimPage: React.FC = () => {
     if (!statusModalOpen) return;
 
     const handleGlobalWindowPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       // Nếu focus đang nằm trong Mục 5 (Ghi chú vấn đề), onPaste cục bộ của Mục 5 sẽ tự xử lý ảnh note
       if (target && noteSectionRef.current && noteSectionRef.current.contains(target)) {

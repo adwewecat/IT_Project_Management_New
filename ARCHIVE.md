@@ -5,6 +5,10 @@
 
 <!-- Archived entries go below, newest archived at top -->
 
+- **[2026-11-20] Thêm đường ngăn cách 2 gạch dài giữa nhóm Lịch Đang Chờ và Đã Triển Khai (`MongoDbParamManagementTask.tsx`)**
+  - **Done:** Bổ sung `orderedScheduledJobs` (`useMemo`) giữ các lịch `PENDING` / `RUNNING` ở nhóm trên và các lịch đã chạy (`COMPLETED` / `FAILED`) ở nhóm dưới, đồng thời chèn hàng ngăn cách **`2 gạch dài`** toàn chiều rộng bảng (`colSpan={8}`, 2 thanh ngang `height: 2px`) tại ranh giới chuyển tiếp giữa 2 nhóm; bổ sung `zIndex: 10` cho `<thead>` sticky.
+  - **Verification:** `cmd /c "npm run build"` exit code `0` (`dist/web.config` `True`), Playwright harness xác nhận sắp xếp đúng nhóm + render 2 thanh ngăn toàn bảng với `0` lỗi console.
+
 - **[2026-11-20] Bổ sung chẩn đoán hàng chờ & Áp dụng ngay (Direct) trong Tab Nhật Ký 3CX, tinh gọn nút `JobManagementPage`, thêm Watchdog Relay**
   - **Root Cause (`Chờ Relay` đứng chờ 15 phút):** Kiểm tra máy trạm `PC_CTY` cho thấy tiến trình `3cx_sync_relay.py` (`PID 29724`) đã dừng từ `19-11-2026 17:07:12` nên toàn bộ tác vụ `06:00`, `07:20`, `07:22` bị kẹt `PENDING` (`Chờ Relay`) và tự timeout sau 15 phút; đồng thời `LogsTab` chưa hiển thị trạng thái Relay Online/Offline hay công cụ chạy thử trực tiếp/hủy hàng chờ.
   - **Done:**
