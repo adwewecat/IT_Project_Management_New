@@ -3,7 +3,11 @@ import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 from app.core.database import SessionLocal
-from app.models.setup_restaurant import ListSetupNhNew, ChecklistSetupNhNewDetail
+from app.models.setup_restaurant import (
+    ListSetupNhNew,
+    ChecklistSetupNhNewDetail,
+    SetupNhChecklistStep,
+)
 
 client = TestClient(app)
 
@@ -48,26 +52,22 @@ def test_setup_restaurant_crud_and_completion_rule(admin_token):
     res_id = res_data["id"]
     assert res_data["TEN_NH"] == res_name
     assert res_data["TRANGTHAI"] == "Mới - Đang Setup"
-    assert res_data["total_checklist"] == 83
+    assert res_data["total_checklist"] == 8
     assert res_data["completed_checklist"] == 0
     assert res_data["can_complete"] is False
 
     db = SessionLocal()
     try:
-        # 2. Get checklist
-        chk_res = client.get(f"/api/v1/setup-restaurants/{res_id}/checklist", headers=headers)
+        # 2. Get simple 8-step checklist (PIM-style)
+        chk_res = client.get(f"/api/v1/setup-restaurants/{res_id}/simple-checklist", headers=headers)
         assert chk_res.status_code == 200
         chk_data = chk_res.json()
-        assert chk_data["total_items"] == 83
-        assert chk_data["completed_items"] == 0
+        assert chk_data["total_steps"] == 8
+        assert chk_data["completed_steps"] == 0
         assert chk_data["is_all_completed"] is False
-        assert len(chk_data["groups"]) > 0
-        assert "restaurant" in chk_data and chk_data["restaurant"] is not None
-        assert chk_data["groups"][0]["nhom"] is not None
-
-        first_item = chk_data["groups"][0]["items"][0]
-        assert "ten_checklist" in first_item
-        first_item_id = first_item["id"]
+        assert len(chk_data["steps"]) == 8
+        assert chk_data["steps"][0]["title"] == "Tạo Tài khoản gửi tới nhà hàng"
+        assert chk_data["steps"][7]["title"] == "Điền thông tin Ngày Khai Trương , mã SAP, Mã RK7,..... Lên Web IT"
 
         # 3. Try to update status to "Đã Hoàn Thành" when checklist is NOT completed
         # USER RULE: NH mới cần phải hoàn thành checklist hết mới được xem là hoàn thành!
@@ -79,40 +79,87 @@ def test_setup_restaurant_crud_and_completion_rule(admin_token):
         assert invalid_update.status_code == 400
         assert "hoàn thành toàn bộ checklist" in invalid_update.json()["detail"].lower()
 
-        # 4. Toggle 1 item
-        toggle1 = client.put(
-            f"/api/v1/setup-restaurants/checklist/{first_item_id}",
-            json={"is_completed": True, "GHICHU": "Test done 1"},
-            headers=headers
-        )
-        assert toggle1.status_code == 200
-        assert toggle1.json()["item"]["is_completed"] is True
-        assert toggle1.json()["restaurant_status"] == "Mới - Đang Setup"
+        # 4. Complete 1 step with note, image, and file attachment -> stays "Mới - Đang Setup"
+        steps_payload_partial = []
+        for idx, st in enumerate(chk_data["steps"]):
+            if idx == 0:
+                steps_payload_partial.append({
+                    "id": st["id"],
+                    "step_order": st["step_order"],
+                    "is_completed": True,
+                    "note": "Đã tạo tài khoản và gửi mail NH",
+                    "images": ["/uploads/setup_checklist/sample_note.png"],
+                    "files": [{"name": "huong_dan.pdf", "url": "/uploads/setup_checklist/huong_dan.pdf", "size": 2048}],
+                })
+            else:
+                steps_payload_partial.append({
+                    "id": st["id"],
+                    "step_order": st["step_order"],
+                    "is_completed": False,
+                    "note": "",
+                    "images": [],
+                    "files": [],
+                })
 
-        # 5. Complete all items in DB to test auto completion
-        details = db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == res_id).all()
-        for d in details:
-            d.USER_HOANTHANH = "test.admin"
-            d.ACTIVE = False
-        db.commit()
-
-        # Toggle the first item again to trigger re-evaluation
-        toggle_all = client.put(
-            f"/api/v1/setup-restaurants/checklist/{first_item_id}",
-            json={"is_completed": True},
-            headers=headers
+        save_partial = client.put(
+            f"/api/v1/setup-restaurants/{res_id}/simple-checklist",
+            json={"steps": steps_payload_partial},
+            headers=headers,
         )
-        assert toggle_all.status_code == 200
-        assert toggle_all.json()["restaurant_status"] == "Đã Hoàn Thành"
+        assert save_partial.status_code == 200
+        sp_data = save_partial.json()
+        assert sp_data["completed_steps"] == 1
+        assert sp_data["is_all_completed"] is False
+        assert sp_data["trangthai"] == "Mới - Đang Setup"
+        assert sp_data["steps"][0]["is_completed"] is True
+        assert sp_data["steps"][0]["note"] == "Đã tạo tài khoản và gửi mail NH"
+        assert sp_data["steps"][0]["images"] == ["/uploads/setup_checklist/sample_note.png"]
+        assert len(sp_data["steps"][0]["files"]) == 1
+        assert sp_data["steps"][0]["files"][0]["name"] == "huong_dan.pdf"
 
-        # 6. Uncheck 1 item -> restaurant automatically becomes "Mới - Đang Setup"
-        uncheck = client.put(
-            f"/api/v1/setup-restaurants/checklist/{first_item_id}",
-            json={"is_completed": False},
-            headers=headers
+        # 5. Complete all 8 steps -> restaurant automatically becomes "Đã Hoàn Thành"
+        steps_payload_all = [
+            {
+                "id": st["id"],
+                "step_order": st["step_order"],
+                "is_completed": True,
+                "note": st.get("note", ""),
+                "images": st.get("images", []),
+                "files": st.get("files", []),
+            }
+            for st in sp_data["steps"]
+        ]
+        save_all = client.put(
+            f"/api/v1/setup-restaurants/{res_id}/simple-checklist",
+            json={"steps": steps_payload_all},
+            headers=headers,
         )
-        assert uncheck.status_code == 200
-        assert uncheck.json()["restaurant_status"] == "Mới - Đang Setup"
+        assert save_all.status_code == 200
+        sa_data = save_all.json()
+        assert sa_data["completed_steps"] == 8
+        assert sa_data["is_all_completed"] is True
+        assert sa_data["trangthai"] == "Đã Hoàn Thành"
+
+        # 6. Uncheck step 1 -> restaurant automatically reverts to "Mới - Đang Setup"
+        steps_payload_uncheck = [
+            {
+                "id": st["id"],
+                "step_order": st["step_order"],
+                "is_completed": False if st["step_order"] == 1 else True,
+                "note": st.get("note", ""),
+                "images": st.get("images", []),
+                "files": st.get("files", []),
+            }
+            for st in sa_data["steps"]
+        ]
+        save_uncheck = client.put(
+            f"/api/v1/setup-restaurants/{res_id}/simple-checklist",
+            json={"steps": steps_payload_uncheck},
+            headers=headers,
+        )
+        assert save_uncheck.status_code == 200
+        assert save_uncheck.json()["completed_steps"] == 7
+        assert save_uncheck.json()["trangthai"] == "Mới - Đang Setup"
 
         # 7. Export checklist
         exp_res = client.get(f"/api/v1/setup-restaurants/{res_id}/checklist/export", headers=headers)
@@ -121,6 +168,7 @@ def test_setup_restaurant_crud_and_completion_rule(admin_token):
 
     finally:
         # Cleanup
+        db.query(SetupNhChecklistStep).filter(SetupNhChecklistStep.id_nh_new == res_id).delete()
         db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == res_id).delete()
         r = db.get(ListSetupNhNew, res_id)
         if r:
@@ -180,12 +228,13 @@ def test_checklist_excel_template_and_import(admin_token):
         assert import_data["imported_count"] == 3
         assert import_data["groups_count"] == 2
 
-        # 5. Verify checklist has 83 + 3 = 86 items
+        # 5. Verify checklist has 3 imported items (new restaurants no longer pre-copy 83 master items)
         chk_res = client.get(f"/api/v1/setup-restaurants/{res_id}/checklist", headers=headers)
         assert chk_res.status_code == 200
-        assert chk_res.json()["total_items"] == 86
+        assert chk_res.json()["total_items"] == 3
 
     finally:
+        db.query(SetupNhChecklistStep).filter(SetupNhChecklistStep.id_nh_new == res_id).delete()
         db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == res_id).delete()
         r = db.get(ListSetupNhNew, res_id)
         if r:
@@ -210,6 +259,14 @@ def test_setup_restaurant_bulk_toggle(admin_token):
 
     db = SessionLocal()
     try:
+        # Seed legacy detail rows to verify legacy /checklist/bulk-toggle endpoint
+        db.add_all([
+            ChecklistSetupNhNewDetail(ID_NH_NEW=res_id, NHOM="RK7-MANAGER", STT=1, NOIDUNG="Task 1", ACTIVE=True),
+            ChecklistSetupNhNewDetail(ID_NH_NEW=res_id, NHOM="RK7-MANAGER", STT=2, NOIDUNG="Task 2", ACTIVE=True),
+            ChecklistSetupNhNewDetail(ID_NH_NEW=res_id, NHOM="POS", STT=3, NOIDUNG="Task 3", ACTIVE=True),
+        ])
+        db.commit()
+
         # 2. Bulk check all in group 'RK7-MANAGER'
         bulk_grp_res = client.put(
             f"/api/v1/setup-restaurants/{res_id}/checklist/bulk-toggle",
@@ -218,14 +275,14 @@ def test_setup_restaurant_bulk_toggle(admin_token):
         )
         assert bulk_grp_res.status_code == 200
         assert bulk_grp_res.json()["success"] is True
-        assert bulk_grp_res.json()["updated_count"] == 11
+        assert bulk_grp_res.json()["updated_count"] == 2
         assert bulk_grp_res.json()["restaurant_status"] == "Mới - Đang Setup"
 
         # Verify RK7-MANAGER items are now completed
         chk_res = client.get(f"/api/v1/setup-restaurants/{res_id}/checklist", headers=headers)
         assert chk_res.status_code == 200
         chk_data = chk_res.json()
-        assert chk_data["completed_items"] == 11
+        assert chk_data["completed_items"] == 2
 
         # 3. Bulk uncheck group 'RK7-MANAGER'
         uncheck_grp_res = client.put(
@@ -234,31 +291,32 @@ def test_setup_restaurant_bulk_toggle(admin_token):
             headers=headers
         )
         assert uncheck_grp_res.status_code == 200
-        assert uncheck_grp_res.json()["updated_count"] == 11
+        assert uncheck_grp_res.json()["updated_count"] == 2
         chk_res2 = client.get(f"/api/v1/setup-restaurants/{res_id}/checklist", headers=headers)
         assert chk_res2.json()["completed_items"] == 0
 
-        # 4. Bulk check ALL 83 items
+        # 4. Bulk check ALL 3 seeded items
         bulk_all_res = client.put(
             f"/api/v1/setup-restaurants/{res_id}/checklist/bulk-toggle",
             json={"is_completed": True, "group_name": "ALL"},
             headers=headers
         )
         assert bulk_all_res.status_code == 200
-        assert bulk_all_res.json()["updated_count"] == 83
+        assert bulk_all_res.json()["updated_count"] == 3
         assert bulk_all_res.json()["restaurant_status"] == "Đã Hoàn Thành"
 
-        # 5. Bulk uncheck ALL 83 items
+        # 5. Bulk uncheck ALL 3 seeded items
         uncheck_all_res = client.put(
             f"/api/v1/setup-restaurants/{res_id}/checklist/bulk-toggle",
             json={"is_completed": False, "group_name": "ALL"},
             headers=headers
         )
         assert uncheck_all_res.status_code == 200
-        assert uncheck_all_res.json()["updated_count"] == 83
+        assert uncheck_all_res.json()["updated_count"] == 3
         assert uncheck_all_res.json()["restaurant_status"] == "Mới - Đang Setup"
 
     finally:
+        db.query(SetupNhChecklistStep).filter(SetupNhChecklistStep.id_nh_new == res_id).delete()
         db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == res_id).delete()
         r = db.get(ListSetupNhNew, res_id)
         if r:
@@ -284,15 +342,15 @@ def test_setup_restaurant_brand_selection(admin_token):
     res_id = res_data["id"]
     assert res_data["ten_nh"] == res_name
     assert res_data["brand"] == "Thecoffeehouse"
-    # TCH should have 0 checklist items created
-    assert res_data["total_checklist"] == 0
+    # Mọi nhà hàng setup mới đều có sẵn 8 hạng mục checklist chuẩn (PIM-style)
+    assert res_data["total_checklist"] == 8
     assert res_data["completed_checklist"] == 0
 
     db = SessionLocal()
     try:
-        # Check database records
-        details = db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == res_id).all()
-        assert len(details) == 0
+        # Check database records in SETUP_NH_CHECKLIST_STEPS
+        steps = db.query(SetupNhChecklistStep).filter(SetupNhChecklistStep.id_nh_new == res_id).all()
+        assert len(steps) == 8
 
         # Update brand to GGG
         update_res = client.put(f"/api/v1/setup-restaurants/{res_id}", json={"brand": "GGG"}, headers=headers)
@@ -300,10 +358,42 @@ def test_setup_restaurant_brand_selection(admin_token):
         assert update_res.json()["brand"] == "GGG"
 
     finally:
+        db.query(SetupNhChecklistStep).filter(SetupNhChecklistStep.id_nh_new == res_id).delete()
         db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == res_id).delete()
         r = db.get(ListSetupNhNew, res_id)
         if r:
             db.delete(r)
         db.commit()
         db.close()
+
+
+def test_setup_checklist_upload_files_endpoint(admin_token):
+    import os
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    uploaded_paths = []
+    try:
+        # 1. Valid image upload
+        res_ok = client.post(
+            "/api/v1/setup-restaurants/upload-checklist-files",
+            files={"files": ("evidence.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+            headers=headers,
+        )
+        assert res_ok.status_code == 200
+        files_out = res_ok.json()["files"]
+        assert len(files_out) == 1
+        assert files_out[0]["name"] == "evidence.png"
+        assert files_out[0]["url"].startswith("/uploads/setup_checklist/")
+        uploaded_paths.append(os.path.join("uploads", "setup_checklist", os.path.basename(files_out[0]["url"])))
+
+        # 2. Blocked executable upload
+        res_bad = client.post(
+            "/api/v1/setup-restaurants/upload-checklist-files",
+            files={"files": ("malware.exe", b"MZ", "application/octet-stream")},
+            headers=headers,
+        )
+        assert res_bad.status_code == 400
+    finally:
+        for rel in uploaded_paths:
+            if os.path.exists(rel):
+                os.remove(rel)
 

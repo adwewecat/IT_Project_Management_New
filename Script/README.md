@@ -128,6 +128,17 @@ npm run dev
      + Modal/Popup co giãn full-width (`max-height: 94vh`, `margin: 8px`), chân trang có `flex-wrap: wrap`.
      + Tuyệt đối không hard-code `min-width > 360px` gây tràn viewport.
 
+### [2026-12-16] - Thiết Kế Lại Popup Checklist Setup NH Mới Theo Phong Cách Gọn Nhẹ Kiểu PIM (8 Hạng Mục Cố Định, Ghi Chú/Ảnh/File Từng Bước)
+- **Yêu cầu người dùng**:
+  - Khi bấm `Checklist` tại màn hình `Setup NH Mới`, bỏ toàn bộ cấu trúc 7 nhóm / 83 task và các nút `Sổ Tay Setup (SOP)`, `+ Thêm Task / Nhóm`, `Nhập Excel`, `Xuất Excel`, thanh lọc bên trong popup.
+  - Thay bằng popup gọn nhẹ kiểu PIM với đúng 8 dòng cố định (`1. Tạo Tài khoản gửi tới nhà hàng` .. `8. Điền thông tin Ngày Khai Trương , mã SAP, Mã RK7,..... Lên Web IT`), mỗi dòng chọn `Chưa Hoàn Thành` / `Hoàn Thành` kèm ô nhập ghi chú và đính kèm hình ảnh (`Ctrl+V` / upload), file đính kèm (hỗ trợ Copy note / Copy ảnh / Copy link / Tải về / Copy bằng chứng).
+  - Chỉ khi hoàn thành đủ 8/8 mục mới chuyển nhà hàng sang `Đã Hoàn Thành` và sang tab `Đã Hoàn Thành`.
+- **Thay đổi kỹ thuật**:
+  - **Database**: Tạo bảng `dbo.SETUP_NH_CHECKLIST_STEPS` (`IX_SETUP_NH_CHECKLIST_STEPS_NH`) tại `backend/app/models/setup_restaurant.py`, `backend/app/main.py` (`lifespan`), `Script/Full_SCRIPT_SQL_TABLE.sql`, và đã tạo trực tiếp trên SQL Server local & Production `.25` (`172.16.8.25:1433`, `ITDEPT`).
+  - **Backend**: Bổ sung `GET/PUT /api/v1/setup-restaurants/{res_id}/simple-checklist`, `POST /api/v1/setup-restaurants/upload-checklist-files`, logic lazy seed + tự động chuyển trạng thái khi 8/8 bước hoàn thành tại `backend/app/services/setup_restaurant_service.py` và `backend/app/api/v1/setup_restaurants.py`; giữ tương thích 100% Python 3.10.
+  - **Frontend**: Tạo `frontend/src/components/app/SetupChecklistPopupModal.tsx` và cập nhật `SetupRestaurantPage.tsx`, `setupRestaurantService.ts`, `types/setupRestaurant.ts`.
+  - **Kiểm thử**: `pytest tests/test_setup_restaurants.py -v` (`6/6 passed`), Python 3.10 AST + `compileall -q app` (`0` lỗi), `cmd /c "npm run build"` (`exit 0`, `dist/web.config` tồn tại), Playwright MCP xác thực trọn luồng UI với `0` lỗi console.
+
 ### [2026-11-06] - Tối Ưu Hóa Quy Trình SSO & IAM: Bỏ Khung Tìm Kiếm & Đổi Pass Đơn Lẻ, Gom Nút "⚡ Tính Năng Mở Rộng", Bổ Sung Popup "Phân Quyền User" Hàng Loạt & Chuyển Đổi Sang Feature Hub Dashboard
 - **Yêu cầu người dùng**:
   1. Bỏ 2 mục khoanh đỏ trên giao diện SSO:

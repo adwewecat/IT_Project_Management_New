@@ -1,6 +1,9 @@
 from typing import Optional, List
 from datetime import datetime
+import os
+import shutil
 import urllib.parse
+import uuid
 from fastapi import APIRouter, Depends, Query, HTTPException, status, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -25,6 +28,8 @@ from app.schemas.setup_restaurant import (
     ChecklistMasterItemCreate,
     ChecklistMasterItemUpdate,
     ChecklistMasterGroupUpdate,
+    SimpleChecklistSaveRequest,
+    SimpleChecklistResponse,
 )
 from app.services.setup_restaurant_service import (
     get_setup_restaurants,
@@ -47,6 +52,8 @@ from app.services.setup_restaurant_service import (
     update_master_checklist_item,
     delete_master_checklist_item,
     update_master_checklist_group,
+    get_simple_checklist,
+    save_simple_checklist,
 )
 from app.services.memo_service import get_app_users
 from app.services.auth_service import is_admin_user
@@ -547,3 +554,92 @@ def review_setup_restaurant_endpoint(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi đánh giá nhà hàng mới: {str(e)}")
+
+
+UPLOAD_SETUP_CHECKLIST_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "../../../uploads/setup_checklist")
+)
+os.makedirs(UPLOAD_SETUP_CHECKLIST_DIR, exist_ok=True)
+_BLOCKED_SETUP_FILE_EXTS = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".dll", ".sh"}
+
+
+@router.get("/{res_id}/simple-checklist", response_model=SimpleChecklistResponse)
+def get_simple_checklist_endpoint(
+    res_id: int,
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(get_current_user),
+):
+    """Lấy 8 hạng mục checklist kiểu PIM cho màn hình Setup NH Mới."""
+    try:
+        return get_simple_checklist(db, res_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi lấy checklist setup: {str(e)}")
+
+
+@router.put("/{res_id}/simple-checklist", response_model=SimpleChecklistResponse)
+def save_simple_checklist_endpoint(
+    res_id: int,
+    payload: SimpleChecklistSaveRequest,
+    db: Session = Depends(get_db),
+    current_user: UserInfo = Depends(get_current_user),
+):
+    """Lưu cập nhật 8 hạng mục checklist (trạng thái, ghi chú, ảnh, file đính kèm) cho Setup NH Mới."""
+    try:
+        actor = current_user.full_name or current_user.username
+        result = save_simple_checklist(db, res_id=res_id, payload=payload, username=actor)
+        log_service.record_log(
+            db=db,
+            nhom_quyen="APP",
+            man_hinh="SETUP_RESTAURANT",
+            hanh_dong="UPDATE",
+            noi_dung=(
+                f"Cập nhật checklist Setup NH '{result.restaurant_name}' "
+                f"({result.completed_steps}/{result.total_steps} bước -> {result.trangthai})"
+            ),
+            user_thuchien=current_user.username,
+            current_user=current_user,
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi lưu checklist setup: {str(e)}")
+
+
+@router.post("/upload-checklist-files")
+async def upload_setup_checklist_files(
+    files: List[UploadFile] = File(...),
+    current_user: UserInfo = Depends(get_current_user),
+):
+    """
+    Tải lên hình ảnh hoặc tệp đính kèm bằng chứng cho từng bước Checklist Setup NH Mới.
+    Lưu trữ tại uploads/setup_checklist/.
+    """
+    uploaded_files = []
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    for file in files:
+        orig = os.path.basename(file.filename or "bang_chung.bin")
+        ext = os.path.splitext(orig)[1].lower()
+        if ext in _BLOCKED_SETUP_FILE_EXTS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Định dạng tệp '{ext}' không được phép tải lên vì lý do bảo mật.",
+            )
+        if not ext:
+            ctype = (file.content_type or "").lower()
+            ext = ".png" if "image/" in ctype else ".bin"
+        uid = uuid.uuid4().hex[:8]
+        safe_name = f"setup_chk_{timestamp}_{uid}{ext}"
+        target_path = os.path.join(UPLOAD_SETUP_CHECKLIST_DIR, safe_name)
+        with open(target_path, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        size_bytes = os.path.getsize(target_path) if os.path.exists(target_path) else 0
+        uploaded_files.append({
+            "name": orig,
+            "url": f"/uploads/setup_checklist/{safe_name}",
+            "size": size_bytes,
+        })
+
+    return {"files": uploaded_files}

@@ -164,3 +164,47 @@ export interface ChecklistMasterGroupUpdatePayload {
   new_nhom: string;
 }
 
+export interface SetupChecklistFileAttachment {
+  name: string;
+  url: string;
+  size?: number | null;
+}
+
+export interface SimpleChecklistStep {
+  id: number;
+  id_nh_new: number;
+  step_order: number;
+  title: string;
+  is_completed: boolean;
+  completed_by?: string | null;
+  completed_at?: string | null;
+  note: string;
+  images: string[];
+  files: SetupChecklistFileAttachment[];
+  updated_at?: string | null;
+}
+
+export interface SimpleChecklistStepUpdate {
+  id?: number;
+  step_order: number;
+  is_completed: boolean;
+  note?: string;
+  images: string[];
+  files: SetupChecklistFileAttachment[];
+}
+
+export interface SimpleChecklistResponse {
+  restaurant_id: number;
+  restaurant_name: string;
+  brand?: string | null;
+  it_phutrach?: string | null;
+  am_phutrach?: string | null;
+  ngay_dukien_khaitruong?: string | null;
+  trangthai: string;
+  total_steps: number;
+  completed_steps: number;
+  progress_percent: number;
+  is_all_completed: boolean;
+  steps: SimpleChecklistStep[];
+}
+

@@ -305,4 +305,52 @@ class ChecklistMasterGroupUpdate(BaseModel):
     new_nhom: str
 
 
+class SetupChecklistFileAttachment(BaseModel):
+    name: str
+    url: str
+    size: Optional[int] = None
+
+
+class SimpleChecklistStepOut(BaseModel):
+    id: int
+    id_nh_new: int
+    step_order: int
+    title: str
+    is_completed: bool = False
+    completed_by: Optional[str] = None
+    completed_at: Optional[datetime] = None
+    note: str = ""
+    images: List[str] = []
+    files: List[SetupChecklistFileAttachment] = []
+    updated_at: Optional[datetime] = None
+
+
+class SimpleChecklistStepUpdateItem(BaseModel):
+    id: Optional[int] = None
+    step_order: int
+    is_completed: bool = False
+    note: Optional[str] = ""
+    images: List[str] = []
+    files: List[SetupChecklistFileAttachment] = []
+
+
+class SimpleChecklistSaveRequest(BaseModel):
+    steps: List[SimpleChecklistStepUpdateItem]
+
+
+class SimpleChecklistResponse(BaseModel):
+    restaurant_id: int
+    restaurant_name: str
+    brand: Optional[str] = "GGG"
+    it_phutrach: Optional[str] = None
+    am_phutrach: Optional[str] = None
+    ngay_dukien_khaitruong: Optional[datetime] = None
+    trangthai: str
+    total_steps: int = 8
+    completed_steps: int = 0
+    progress_percent: float = 0.0
+    is_all_completed: bool = False
+    steps: List[SimpleChecklistStepOut] = []
+
+
 RestaurantChecklistResponse.model_rebuild()

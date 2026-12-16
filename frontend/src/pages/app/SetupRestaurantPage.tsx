@@ -14,9 +14,6 @@ import {
   FileSpreadsheet,
   CheckSquare,
   Calendar,
-  MessageSquare,
-  Upload,
-  RotateCcw,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -25,15 +22,15 @@ import {
   Activity,
   Settings,
   Sparkles,
-  Download,
 } from 'lucide-react';
 import {
   SetupRestaurant,
-  RestaurantChecklistResponse,
+  SimpleChecklistResponse,
   ChecklistMasterResponse,
   ChecklistMasterItem,
 } from '../../types/setupRestaurant';
 import { setupRestaurantService } from '../../services/setupRestaurantService';
+import { SetupChecklistPopupModal } from '../../components/app/SetupChecklistPopupModal';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
@@ -52,23 +49,6 @@ const removeVietnameseTones = (str: string): string => {
     .replace(/Đ/g, 'D')
     .toLowerCase()
     .trim();
-};
-
-// Helper: Format ISO datetime string to DD/MM/YYYY HH:mm
-const formatDisplayDateTime = (dtStr?: string | null): string => {
-  if (!dtStr) return '';
-  try {
-    const d = new Date(dtStr);
-    if (isNaN(d.getTime())) return dtStr;
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const year = d.getFullYear();
-    const hours = String(d.getHours()).padStart(2, '0');
-    const mins = String(d.getMinutes()).padStart(2, '0');
-    return `${hours}:${mins} ${day}/${month}/${year}`;
-  } catch {
-    return dtStr;
-  }
 };
 
 // Helper: Get icon for major group
@@ -145,18 +125,8 @@ export const SetupRestaurantPage: React.FC = () => {
   const [formTrangThai, setFormTrangThai] = useState<string>('Mới - Đang Setup');
   const [formBrand, setFormBrand] = useState<'GGG' | 'Thecoffeehouse'>('GGG');
 
-  // --- Checklist Modal State ---
-  const [isChecklistModalOpen, setIsChecklistModalOpen] = useState<boolean>(false);
-  const [checklistData, setChecklistData] = useState<RestaurantChecklistResponse | null>(null);
-  const [loadingChecklist, setLoadingChecklist] = useState<boolean>(false);
-  const [checklistSearch, setChecklistSearch] = useState<string>('');
-  const [checklistFilter, setChecklistFilter] = useState<'all' | 'pending' | 'completed'>('all');
-
-  // Group Note State & Toggling State
-  const [editingGroupNote, setEditingGroupNote] = useState<string | null>(null);
-  const [groupNoteInput, setGroupNoteInput] = useState<string>('');
-  const [savingGroupNote, setSavingGroupNote] = useState<boolean>(false);
-  const [togglingGroupName, setTogglingGroupName] = useState<string | null>(null);
+  // --- Checklist Modal State (PIM-style 8 hạng mục) ---
+  const [checklistTargetRes, setChecklistTargetRes] = useState<{ id: number; name: string } | null>(null);
 
   // --- Master Checklist SOP Modal State ---
   const [isMasterModalOpen, setIsMasterModalOpen] = useState<boolean>(false);
@@ -449,25 +419,6 @@ export const SetupRestaurantPage: React.FC = () => {
   };
 
 
-  // --- Add Task Modal State (Admin / Super Admin) ---
-  const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState<boolean>(false);
-  const [addTaskGroupMode, setAddTaskGroupMode] = useState<'existing' | 'new'>('existing');
-  const [addTaskSelectedGroup, setAddTaskSelectedGroup] = useState<string>('');
-  const [addTaskNewGroup, setAddTaskNewGroup] = useState<string>('');
-  const [addTaskContent, setAddTaskContent] = useState<string>('');
-  const [addTaskNote, setAddTaskNote] = useState<string>('');
-  const [addTaskSaveToMaster, setAddTaskSaveToMaster] = useState<boolean>(false);
-  const [isSubmittingTask, setIsSubmittingTask] = useState<boolean>(false);
-  const [addTaskError, setAddTaskError] = useState<string>('');
-
-  // --- Import Excel Modal State (Admin / Super Admin) ---
-  const [isImportExcelModalOpen, setIsImportExcelModalOpen] = useState<boolean>(false);
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importSaveToMaster, setImportSaveToMaster] = useState<boolean>(false);
-  const [isImportingExcel, setIsImportingExcel] = useState<boolean>(false);
-  const [importExcelError, setImportExcelError] = useState<string>('');
-  const [isBulkUpdating, setIsBulkUpdating] = useState<boolean>(false);
-
   // --- Review Fail Modal State ---
   const [reviewFailModalRes, setReviewFailModalRes] = useState<SetupRestaurant | null>(null);
   const [reviewFailNote, setReviewFailNote] = useState<string>('');
@@ -560,9 +511,7 @@ export const SetupRestaurantPage: React.FC = () => {
       setIsAddModalOpen(false);
       setAlertInfo({
         type: 'success',
-        message: formBrand === 'GGG'
-          ? `Đã tạo thành công nhà hàng "${newRes.ten_nh}" (GGG) và tự động khởi tạo 83 hạng mục checklist!`
-          : `Đã tạo thành công nhà hàng "${newRes.ten_nh}" (The Coffee House) - tạm thời chưa có checklist.`
+        message: `Đã tạo thành công nhà hàng "${newRes.ten_nh}" (${formBrand}) và tự động khởi tạo 8 hạng mục checklist!`
       });
       fetchRestaurants();
     } catch (err: any) {
@@ -647,100 +596,20 @@ export const SetupRestaurantPage: React.FC = () => {
     }
   };
 
-  // --- Open Checklist Modal ---
-  const openChecklistModal = async (restaurantId: number) => {
-    setIsChecklistModalOpen(true);
-    setLoadingChecklist(true);
-    setChecklistSearch('');
-    setChecklistFilter('all');
-    setEditingGroupNote(null);
-    try {
-      const data = await setupRestaurantService.getChecklist(restaurantId);
-      setChecklistData(data);
-    } catch (err: any) {
-      setAlertInfo({
-        type: 'error',
-        message: err.response?.data?.detail || 'Không thể tải chi tiết checklist.'
-      });
-      setIsChecklistModalOpen(false);
-    } finally {
-      setLoadingChecklist(false);
-    }
+  // --- Open Checklist Modal (PIM-style 8 hạng mục) ---
+  const openChecklistModal = (restaurantId: number, restaurantName: string) => {
+    setChecklistTargetRes({ id: restaurantId, name: restaurantName });
   };
 
-  // Refresh checklist data
-  const refreshCurrentChecklist = async (restaurantId: number) => {
-    try {
-      const data = await setupRestaurantService.getChecklist(restaurantId);
-      setChecklistData(data);
-      fetchRestaurants();
-    } catch {}
-  };
-
-  // Toggle single major group (done / undone)
-  const handleToggleGroup = async (groupName: string, targetCompleted: boolean) => {
-    if (!checklistData) return;
-    const resId = checklistData.restaurant?.id || checklistData.restaurant_id;
-    if (!resId) return;
-
-    setIsBulkUpdating(true);
-    setTogglingGroupName(groupName);
-    try {
-      await setupRestaurantService.bulkToggleChecklist(resId, {
-        is_completed: targetCompleted,
-        group_name: groupName
-      });
-
-      setAlertInfo({
-        type: 'success',
-        message: targetCompleted
-          ? `✅ Đã hoàn thành mục [${groupName}]! Ngày giờ và người làm đã được ghi nhận.`
-          : `Đã mở lại trạng thái chưa xong cho mục [${groupName}].`
-      });
-
-      await refreshCurrentChecklist(resId);
-    } catch (err: any) {
-      setAlertInfo({
-        type: 'error',
-        message: err.response?.data?.detail || 'Lỗi khi cập nhật mục lớn.'
-      });
-    } finally {
-      setIsBulkUpdating(false);
-      setTogglingGroupName(null);
-    }
-  };
-
-  // Save note for a single major group
-  const handleSaveGroupNote = async (groupName: string, noteText: string) => {
-    if (!checklistData) return;
-    const resId = checklistData.restaurant?.id || checklistData.restaurant_id;
-    if (!resId) return;
-
-    const grp = checklistData.groups.find((g) => (g.nhom || g.group_name) === groupName);
-    const isDone = grp?.is_completed ?? ((grp?.completed ?? 0) === (grp?.total ?? 0) && (grp?.total ?? 0) > 0);
-
-    setSavingGroupNote(true);
-    try {
-      await setupRestaurantService.bulkToggleChecklist(resId, {
-        is_completed: isDone,
-        group_name: groupName,
-        note: noteText.trim()
-      });
-
-      setEditingGroupNote(null);
-      setAlertInfo({
-        type: 'success',
-        message: `Đã lưu ghi chú cho mục [${groupName}] thành công!`
-      });
-      await refreshCurrentChecklist(resId);
-    } catch (err: any) {
-      setAlertInfo({
-        type: 'error',
-        message: err?.response?.data?.detail || 'Lỗi khi lưu ghi chú.'
-      });
-    } finally {
-      setSavingGroupNote(false);
-    }
+  const handleSimpleChecklistSaved = (updated: SimpleChecklistResponse) => {
+    const movedToDone = updated.trangthai === 'Đã Hoàn Thành';
+    setAlertInfo({
+      type: 'success',
+      message: movedToDone
+        ? `Đã hoàn thành 8/8 hạng mục cho "${updated.restaurant_name}" và chuyển sang tab Đã Hoàn Thành!`
+        : `Đã lưu cập nhật checklist (${updated.completed_steps}/${updated.total_steps} mục) cho "${updated.restaurant_name}".`,
+    });
+    fetchRestaurants();
   };
 
   // Export Excel
@@ -757,128 +626,6 @@ export const SetupRestaurantPage: React.FC = () => {
         type: 'error',
         message: msg
       });
-    }
-  };
-
-  // --- Add Task Handlers (Admin & Super Admin) ---
-  const openAddTaskModal = (defaultGroup?: string) => {
-    const existingGroups = (checklistData?.groups || [])
-      .map((g) => g.nhom || g.group_name || '')
-      .filter(Boolean);
-
-    if (defaultGroup) {
-      setAddTaskGroupMode('existing');
-      setAddTaskSelectedGroup(defaultGroup);
-    } else if (existingGroups.length > 0) {
-      setAddTaskGroupMode('existing');
-      setAddTaskSelectedGroup(existingGroups[0]);
-    } else {
-      setAddTaskGroupMode('new');
-      setAddTaskSelectedGroup('');
-    }
-
-    setAddTaskNewGroup('');
-    setAddTaskContent('');
-    setAddTaskNote('');
-    setAddTaskSaveToMaster(false);
-    setAddTaskError('');
-    setIsAddTaskModalOpen(true);
-  };
-
-  const handleCreateTask = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setAddTaskError('');
-
-    const targetGroup = (addTaskGroupMode === 'new' ? addTaskNewGroup : addTaskSelectedGroup).trim();
-    if (!targetGroup) {
-      setAddTaskError('Vui lòng chọn hoặc nhập tên nhóm lớn cho task!');
-      return;
-    }
-
-    const content = addTaskContent.trim();
-    if (!content) {
-      setAddTaskError('Vui lòng nhập nội dung công việc / task!');
-      return;
-    }
-
-    const rId = checklistData?.restaurant?.id || checklistData?.restaurant_id;
-    if (!rId) {
-      setAddTaskError('Không tìm thấy thông tin nhà hàng hiện tại!');
-      return;
-    }
-
-    setIsSubmittingTask(true);
-    try {
-      await setupRestaurantService.addChecklistItem(rId, {
-        nhom: targetGroup,
-        noidung: content,
-        ghichu: addTaskNote.trim() || null,
-        save_to_master: addTaskSaveToMaster
-      });
-
-      setIsAddTaskModalOpen(false);
-      setAlertInfo({
-        type: 'success',
-        message: `Đã thêm task "${content}" vào nhóm [${targetGroup}] thành công!`
-      });
-
-      // Refresh checklist & list
-      refreshCurrentChecklist(rId);
-      fetchRestaurants();
-    } catch (err: any) {
-      setAddTaskError(err?.response?.data?.detail || err?.message || 'Lỗi khi thêm task vào checklist.');
-    } finally {
-      setIsSubmittingTask(false);
-    }
-  };
-
-  // --- Import Excel Handlers (Admin & Super Admin) ---
-  const openImportExcelModal = () => {
-    setImportFile(null);
-    setImportSaveToMaster(false);
-    setImportExcelError('');
-    setIsImportExcelModalOpen(true);
-  };
-
-  const handleDownloadTemplate = async () => {
-    try {
-      await setupRestaurantService.downloadChecklistTemplateExcel();
-    } catch (err: any) {
-      setAlertInfo({
-        type: 'error',
-        message: err?.response?.data?.detail || err?.message || 'Lỗi khi tải file mẫu Excel.'
-      });
-    }
-  };
-
-  const handleImportExcelSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!importFile) {
-      setImportExcelError('Vui lòng chọn file Excel (.xlsx hoặc .xls) để tải lên!');
-      return;
-    }
-
-    const rId = checklistData?.restaurant?.id || checklistData?.restaurant_id;
-    if (!rId) {
-      setImportExcelError('Không tìm thấy thông tin nhà hàng hiện tại!');
-      return;
-    }
-
-    setIsImportingExcel(true);
-    setImportExcelError('');
-    try {
-      const res = await setupRestaurantService.importChecklistExcel(rId, importFile, importSaveToMaster);
-      setIsImportExcelModalOpen(false);
-      setAlertInfo({
-        type: 'success',
-        message: res.message || `Đã nhập thành công ${res.imported_count} công việc từ file Excel!`
-      });
-      refreshCurrentChecklist(rId);
-      fetchRestaurants();
-    } catch (err: any) {
-      setImportExcelError(err?.response?.data?.detail || err?.message || 'Lỗi khi import file Excel.');
-    } finally {
-      setIsImportingExcel(false);
     }
   };
 
@@ -959,7 +706,7 @@ export const SetupRestaurantPage: React.FC = () => {
                 Setup Nhà Hàng Mới
               </h1>
               <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
-                Quản lý quy trình triển khai & 83 hạng mục checklist kỹ thuật chuẩn bị vận hành
+                Quản lý quy trình triển khai & 8 hạng mục checklist kỹ thuật chuẩn bị vận hành
               </p>
             </div>
           </div>
@@ -1280,7 +1027,7 @@ export const SetupRestaurantPage: React.FC = () => {
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
                               <span style={{ fontWeight: 600, color: isCompleted ? '#10b981' : 'var(--text-primary)' }}>
-                                {res.completed_checklist} / {res.total_checklist} mục lớn
+                                {res.completed_checklist} / {res.total_checklist} mục
                               </span>
                               <span style={{ fontWeight: 700, color: isCompleted ? '#16A34A' : 'var(--color-primary-hover)' }}>
                                 {percent}%
@@ -1500,7 +1247,7 @@ export const SetupRestaurantPage: React.FC = () => {
                           <Button
                             variant="primary"
                             size="sm"
-                            onClick={() => openChecklistModal(res.id)}
+                            onClick={() => openChecklistModal(res.id, res.ten_nh || res.TEN_NH || '')}
                             style={{ padding: '4px 8px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}
                           >
                             <CheckSquare size={13} />
@@ -1608,670 +1355,17 @@ export const SetupRestaurantPage: React.FC = () => {
       </Card>
 
       {/* ========================================================
-          MODAL: CHECKLIST CHI TIẾT 83 HẠNG MỤC
+          MODAL: CHECKLIST SETUP 8 HẠNG MỤC (KIỂU PIM)
       ======================================================== */}
-      {isChecklistModalOpen && (
-        <Modal
-          isOpen={isChecklistModalOpen}
-          onClose={() => setIsChecklistModalOpen(false)}
-          title={`Checklist Setup: ${checklistData?.restaurant?.ten_nh || checklistData?.restaurant?.TEN_NH || checklistData?.restaurant_name || ''}`}
-          maxWidth="980px"
-          footer={
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-              <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                Tiến độ:{' '}
-                <strong style={{ color: '#059669' }}>
-                  {checklistData?.completed_groups ?? 0}/{checklistData?.total_groups ?? 7} mục lớn hoàn tất
-                </strong>
-              </div>
-              <Button
-                variant="secondary"
-                onClick={() => setIsChecklistModalOpen(false)}
-                style={{ padding: '7px 18px', fontSize: '13px', fontWeight: 600 }}
-              >
-                Đóng (Esc)
-              </Button>
-            </div>
-          }
-        >
-          {loadingChecklist ? (
-            <div style={{ padding: '60px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <RefreshCw size={28} style={{ animation: 'spin 1s linear infinite', marginBottom: '10px' }} />
-              <p>Đang tải chi tiết 83 hạng mục checklist...</p>
-            </div>
-          ) : checklistData ? (
-            (() => {
-              const totalGroups = checklistData.total_groups || (checklistData.groups?.length ?? 0);
-              const completedGroups = checklistData.completed_groups ?? (
-                checklistData.groups?.filter((g) => {
-                  const gTot = g.total ?? g.total_items ?? g.items.length;
-                  const gComp = g.completed ?? g.completed_items ?? 0;
-                  return g.is_completed || (gTot > 0 && gComp === gTot);
-                }).length ?? 0
-              );
-              const groupProgressPct = totalGroups > 0 ? Math.round((completedGroups / totalGroups) * 100) : 0;
-              const resStatus = checklistData.restaurant?.trangthai || checklistData.trangthai || 'Mới - Đang Setup';
-              const isResDone = resStatus === 'Đã Hoàn Thành';
-              const isChecklistSearching = Boolean(checklistSearch.trim());
-              const searchNorm = removeVietnameseTones(checklistSearch);
-
-              const filteredChecklistGroups = (checklistData.groups || []).filter((grp) => {
-                const grpName = grp.nhom || grp.group_name || 'Nhóm';
-                const grpCompleted = grp.completed ?? grp.completed_items ?? 0;
-                const grpTotal = grp.total ?? grp.total_items ?? (grp.items?.length ?? 0);
-                const isGroupDone = Boolean(grp.is_completed || (grpTotal > 0 && grpCompleted === grpTotal));
-
-                // 1. Filter by status tab
-                if (checklistFilter === 'completed' && !isGroupDone) return false;
-                if (checklistFilter === 'pending' && isGroupDone) return false;
-
-                // 2. Filter by search query
-                if (isChecklistSearching) {
-                  const nameMatch = removeVietnameseTones(grpName).includes(searchNorm);
-                  const noteMatch = grp.note ? removeVietnameseTones(grp.note).includes(searchNorm) : false;
-                  const itemsMatch = grp.items.some((item) => {
-                    const itName = item.ten_checklist || item.NOIDUNG || '';
-                    const itNote = item.note || item.GHICHU || '';
-                    const itUser = item.user_hoanthanh || item.USER_HOANTHANH || '';
-                    return (
-                      removeVietnameseTones(itName).includes(searchNorm) ||
-                      removeVietnameseTones(itNote).includes(searchNorm) ||
-                      removeVietnameseTones(itUser).includes(searchNorm)
-                    );
-                  });
-                  return nameMatch || noteMatch || itemsMatch;
-                }
-
-                return true;
-              });
-
-              return (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {/* Header Bar with Major Group Progress */}
-                  <div style={{
-                    backgroundColor: 'var(--bg-secondary)',
-                    padding: '16px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)'
-                  }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                          Tiến độ Mục Lớn: {completedGroups} / {totalGroups} mục hoàn thành
-                        </span>
-                        <span style={{
-                          padding: '3px 10px',
-                          borderRadius: '12px',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          backgroundColor: isResDone ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-                          color: isResDone ? '#10b981' : '#f59e0b'
-                        }}>
-                          {resStatus}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        {/* SOP Handbook Reference Button */}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openMasterModal()}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            borderColor: 'var(--color-primary)',
-                            color: 'var(--color-primary)',
-                            backgroundColor: 'var(--color-primary-subtle)',
-                            fontWeight: 600
-                          }}
-                          title="Mở sổ tay SOP xem chi tiết các bước chuẩn hóa của từng mục lớn khi cần tham khảo"
-                        >
-                          <BookOpen size={14} />
-                          Sổ Tay Setup (SOP)
-                        </Button>
-
-                        {isAdmin && (
-                          <>
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={() => openAddTaskModal()}
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                              title="Thêm task con hoặc nhóm lớn mới vào checklist (Quản trị viên)"
-                            >
-                              <Plus size={15} />
-                              Thêm Task / Nhóm
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={openImportExcelModal}
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                              title="Nhập file Excel các đầu việc"
-                            >
-                              <Upload size={14} />
-                              Nhập Excel
-                            </Button>
-                          </>
-                        )}
-
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            const rId = checklistData.restaurant?.id || checklistData.restaurant_id;
-                            const rName = checklistData.restaurant?.ten_nh || checklistData.restaurant?.TEN_NH || checklistData.restaurant_name || 'Nha_Hang';
-                            if (rId) handleExportExcel(rId, rName);
-                          }}
-                        >
-                          <FileSpreadsheet size={15} style={{ marginRight: '6px', color: '#10b981' }} />
-                          Xuất Excel
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* Progress Bar */}
-                    <div style={{ width: '100%', height: '9px', backgroundColor: 'var(--border-color)', borderRadius: '5px', overflow: 'hidden' }}>
-                      <div
-                        style={{
-                          width: `${groupProgressPct}%`,
-                          height: '100%',
-                          backgroundColor: groupProgressPct === 100 ? '#16A34A' : 'var(--color-primary)',
-                          transition: 'width 0.4s ease'
-                        }}
-                      />
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>
-                      <span>
-                        {totalGroups === 0
-                          ? 'Nhà hàng tạm thời chưa có checklist'
-                          : `Quy tắc: Cần hoàn thành toàn bộ ${totalGroups} mục lớn để hoàn tất triển khai nhà hàng`}
-                      </span>
-                      <span style={{ fontWeight: 700, color: groupProgressPct === 100 ? '#16A34A' : 'var(--color-primary-hover)' }}>
-                        {groupProgressPct}% • Hoàn thành {completedGroups}/{totalGroups} mục lớn
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Filter and Search Bar */}
-                  <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-                    {/* Status Tabs */}
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <button
-                        onClick={() => setChecklistFilter('all')}
-                        style={{
-                          padding: '6px 14px',
-                          borderRadius: '6px',
-                          border: checklistFilter === 'all' ? '1px solid var(--color-primary)' : '1px solid var(--border-color)',
-                          backgroundColor: checklistFilter === 'all' ? 'var(--color-primary-subtle)' : 'transparent',
-                          color: checklistFilter === 'all' ? 'var(--color-primary-hover)' : 'var(--text-secondary)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Tất cả mục ({totalGroups})
-                      </button>
-                      <button
-                        onClick={() => setChecklistFilter('pending')}
-                        style={{
-                          padding: '6px 14px',
-                          borderRadius: '6px',
-                          border: checklistFilter === 'pending' ? '1px solid #f59e0b' : '1px solid var(--border-color)',
-                          backgroundColor: checklistFilter === 'pending' ? 'rgba(245, 158, 11, 0.1)' : 'transparent',
-                          color: checklistFilter === 'pending' ? '#f59e0b' : 'var(--text-secondary)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Chưa xong ({Math.max(0, totalGroups - completedGroups)})
-                      </button>
-                      <button
-                        onClick={() => setChecklistFilter('completed')}
-                        style={{
-                          padding: '6px 14px',
-                          borderRadius: '6px',
-                          border: checklistFilter === 'completed' ? '1px solid #10b981' : '1px solid var(--border-color)',
-                          backgroundColor: checklistFilter === 'completed' ? 'rgba(16, 185, 129, 0.1)' : 'transparent',
-                          color: checklistFilter === 'completed' ? '#10b981' : 'var(--text-secondary)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Đã xong ({completedGroups})
-                      </button>
-                    </div>
-
-                    {/* Search box */}
-                    <div style={{ position: 'relative', minWidth: '320px', flex: 1, maxWidth: '480px' }}>
-                      <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-                      <input
-                        type="text"
-                        placeholder="🔍 Tìm nhanh mục lớn, ghi chú..."
-                        value={checklistSearch}
-                        onChange={(e) => setChecklistSearch(e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '7px 32px 7px 32px',
-                          borderRadius: '6px',
-                          border: isChecklistSearching ? '1.5px solid var(--color-primary)' : '1px solid var(--border-color)',
-                          backgroundColor: 'var(--input-bg, #fff)',
-                          color: 'var(--text-primary)',
-                          fontSize: '12px',
-                          outline: 'none',
-                          boxSizing: 'border-box'
-                        }}
-                      />
-                      {checklistSearch && (
-                        <button
-                          type="button"
-                          onClick={() => setChecklistSearch('')}
-                          style={{
-                            position: 'absolute',
-                            right: '8px',
-                            top: '50%',
-                            transform: 'translateY(-50%)',
-                            border: 'none',
-                            background: 'transparent',
-                            cursor: 'pointer',
-                            color: 'var(--text-muted)',
-                            display: 'flex',
-                            alignItems: 'center'
-                          }}
-                        >
-                          <X size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-              {/* Major Groups Container (Tinh Gọn Theo Mục Lớn) */}
-              <div
-                style={{
-                  maxHeight: 'calc(90vh - 310px)',
-                  minHeight: '200px',
-                  overflowY: 'auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
-                  paddingRight: '6px',
-                  paddingBottom: '24px'
-                }}
-              >
-                {checklistData.total_items === 0 ? (
-                  <div style={{
-                    padding: '36px 20px',
-                    textAlign: 'center',
-                    backgroundColor: 'var(--bg-secondary)',
-                    borderRadius: '8px',
-                    border: '1px dashed var(--border-color)'
-                  }}>
-                    <Store size={36} style={{ margin: '0 auto 10px', color: '#ea580c', opacity: 0.8 }} />
-                    <p style={{ margin: '0 0 6px 0', fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      Nhà hàng này tạm thời chưa có checklist setup
-                    </p>
-                    <p style={{ margin: '0 0 14px 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-                      Bạn có thể sử dụng nút <strong>+ Thêm Task / Nhóm</strong> ở phía trên để bổ sung các hạng mục checklist khi cần.
-                    </p>
-                  </div>
-                ) : filteredChecklistGroups.length === 0 ? (
-                  <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    <CheckSquare size={32} style={{ opacity: 0.3, marginBottom: '8px' }} />
-                    <p style={{ margin: 0, fontSize: '13px' }}>
-                      {isChecklistSearching
-                        ? `Không tìm thấy mục nào khớp với từ khóa "${checklistSearch}"`
-                        : 'Không có mục nào khớp với bộ lọc'}
-                    </p>
-                    {isChecklistSearching && (
-                      <button
-                        type="button"
-                        onClick={() => setChecklistSearch('')}
-                        style={{
-                          marginTop: '10px',
-                          padding: '6px 14px',
-                          fontSize: '12px',
-                          borderRadius: '6px',
-                          border: '1px solid var(--border-color)',
-                          backgroundColor: 'var(--bg-secondary)',
-                          color: 'var(--color-primary)',
-                          fontWeight: 600,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Xóa từ khóa tìm kiếm
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  filteredChecklistGroups.map((grp) => {
-                    const grpName = grp.nhom || grp.group_name || 'Nhóm';
-                    const grpCompleted = grp.completed ?? grp.completed_items ?? 0;
-                    const grpTotal = grp.total ?? grp.total_items ?? (grp.items?.length ?? 0);
-                    const isGroupDone = Boolean(grp.is_completed || (grpTotal > 0 && grpCompleted === grpTotal));
-
-                    // Find date, user, note for group
-                    let completedDateStr = grp.completed_date;
-                    let completedUserStr = grp.completed_by;
-                    let groupNoteStr = grp.note || '';
-
-                    if (!completedDateStr && isGroupDone) {
-                      const dates = grp.items
-                        .map((it) => it.ngay_hoanthanh || it.NGAY_HOANTHANH)
-                        .filter(Boolean) as string[];
-                      if (dates.length > 0) {
-                        completedDateStr = dates[dates.length - 1];
-                      }
-                    }
-
-                    if (!completedUserStr && isGroupDone) {
-                      const users = grp.items
-                        .map((it) => it.user_hoanthanh || it.USER_HOANTHANH)
-                        .filter(Boolean) as string[];
-                      if (users.length > 0) {
-                        completedUserStr = users[users.length - 1];
-                      }
-                    }
-
-                    if (!groupNoteStr) {
-                      const itemWithNote = grp.items.find((it) => (it.note || it.GHICHU));
-                      if (itemWithNote) {
-                        groupNoteStr = itemWithNote.note || itemWithNote.GHICHU || '';
-                      }
-                    }
-
-                    const isTogglingThis = togglingGroupName === grpName;
-                    const isEditingThisGroupNote = editingGroupNote === grpName;
-
-                    return (
-                      <div
-                        key={grpName}
-                        style={{
-                          border: isGroupDone ? '1.5px solid rgba(16, 185, 129, 0.45)' : '1px solid var(--border-color)',
-                          borderRadius: '10px',
-                          backgroundColor: isGroupDone ? 'rgba(16, 185, 129, 0.025)' : 'var(--bg-card, #fff)',
-                          boxShadow: isGroupDone ? '0 2px 6px rgba(16, 185, 129, 0.08)' : '0 1px 3px rgba(0,0,0,0.03)',
-                          overflow: 'hidden',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          transition: 'all 0.2s ease'
-                        }}
-                      >
-                        {/* Major Group Header */}
-                        <div style={{
-                          padding: '14px 18px',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          flexWrap: 'wrap',
-                          gap: '12px',
-                          backgroundColor: isGroupDone ? 'rgba(16, 185, 129, 0.07)' : 'var(--bg-secondary)',
-                          borderBottom: '1px solid var(--border-color)'
-                        }}>
-                          {/* Left: Group info & Status */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                            <div style={{
-                              width: '38px',
-                              height: '38px',
-                              borderRadius: '8px',
-                              backgroundColor: isGroupDone ? 'rgba(16, 185, 129, 0.15)' : 'rgba(99, 102, 241, 0.12)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flexShrink: 0
-                            }}>
-                              {getGroupIcon(grpName)}
-                            </div>
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                <span style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                                  {renderHighlightedText(grpName, checklistSearch)}
-                                </span>
-                                {isGroupDone ? (
-                                  <span style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    fontSize: '11px',
-                                    fontWeight: 700,
-                                    padding: '2px 9px',
-                                    borderRadius: '12px',
-                                    backgroundColor: '#10b981',
-                                    color: '#ffffff'
-                                  }}>
-                                    <CheckCircle2 size={12} />
-                                    ĐÃ XONG (DONE)
-                                  </span>
-                                ) : (
-                                  <span style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    fontSize: '11px',
-                                    fontWeight: 600,
-                                    padding: '2px 9px',
-                                    borderRadius: '12px',
-                                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                                    color: '#d97706'
-                                  }}>
-                                    <Clock size={12} />
-                                    Chưa xong
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Right: Quick 1-click Toggle Action */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            {isGroupDone ? (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleGroup(grpName, false)}
-                                disabled={isBulkUpdating || isTogglingThis}
-                                style={{
-                                  padding: '6px 14px',
-                                  borderRadius: '6px',
-                                  border: '1px solid var(--border-color)',
-                                  backgroundColor: 'var(--bg-primary)',
-                                  color: 'var(--text-secondary)',
-                                  fontSize: '12px',
-                                  fontWeight: 600,
-                                  cursor: isBulkUpdating || isTogglingThis ? 'wait' : 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '6px',
-                                  transition: 'all 0.15s ease'
-                                }}
-                                title={`Mở lại trạng thái chưa xong cho mục [${grpName}]`}
-                              >
-                                {isTogglingThis ? (
-                                  <RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} />
-                                ) : (
-                                  <RotateCcw size={13} />
-                                )}
-                                <span>Mở Lại Chưa Xong</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleGroup(grpName, true)}
-                                disabled={isBulkUpdating || isTogglingThis}
-                                style={{
-                                  padding: '6px 14px',
-                                  borderRadius: '6px',
-                                  border: '1px solid #10b981',
-                                  backgroundColor: '#10b981',
-                                  color: '#ffffff',
-                                  fontSize: '12px',
-                                  fontWeight: 600,
-                                  cursor: isBulkUpdating || isTogglingThis ? 'wait' : 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '6px',
-                                  boxShadow: '0 1px 3px rgba(16, 185, 129, 0.25)',
-                                  transition: 'all 0.15s ease'
-                                }}
-                                title={`Đánh dấu đã hoàn thành toàn bộ mục lớn [${grpName}]`}
-                              >
-                                {isTogglingThis ? (
-                                  <RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} />
-                                ) : (
-                                  <CheckCircle2 size={14} />
-                                )}
-                                <span>Đánh Dấu Đã Xong (Done)</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Card Body: Completion Info (if Done) & Note */}
-                        <div style={{
-                          padding: '10px 18px',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '8px',
-                          backgroundColor: isGroupDone ? 'rgba(16, 185, 129, 0.015)' : 'transparent'
-                        }}>
-                          {/* If done, show completion timestamp & technician */}
-                          {isGroupDone && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', fontSize: '12px' }}>
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#15803d', fontWeight: 500 }}>
-                                <Calendar size={13} />
-                                Hoàn thành lúc: <strong style={{ color: '#15803d' }}>{formatDisplayDateTime(completedDateStr) || 'Đã ghi nhận'}</strong>
-                              </span>
-                              {completedUserStr && (
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#15803d', fontWeight: 500 }}>
-                                  Kỹ thuật viên: <strong style={{ color: '#15803d' }}>{completedUserStr}</strong>
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Note section */}
-                          <div style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            fontSize: '12px',
-                            borderTop: isGroupDone ? '1px dashed var(--border-color)' : 'none',
-                            paddingTop: isGroupDone ? '6px' : '0'
-                          }}>
-                            {isEditingThisGroupNote ? (
-                              <div style={{ display: 'flex', gap: '6px', width: '100%', alignItems: 'center' }}>
-                                <input
-                                  type="text"
-                                  placeholder={`Nhập ghi chú cho mục [${grpName}] (nếu có)...`}
-                                  value={groupNoteInput}
-                                  onChange={(e) => setGroupNoteInput(e.target.value)}
-                                  disabled={savingGroupNote}
-                                  style={{
-                                    flex: 1,
-                                    padding: '6px 10px',
-                                    borderRadius: '6px',
-                                    border: '1px solid var(--color-primary)',
-                                    fontSize: '12px',
-                                    backgroundColor: 'var(--input-bg, #fff)',
-                                    color: 'var(--text-primary)',
-                                    outline: 'none'
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      handleSaveGroupNote(grpName, groupNoteInput);
-                                    } else if (e.key === 'Escape') {
-                                      setEditingGroupNote(null);
-                                    }
-                                  }}
-                                  autoFocus
-                                />
-                                <Button
-                                  variant="primary"
-                                  size="sm"
-                                  onClick={() => handleSaveGroupNote(grpName, groupNoteInput)}
-                                  disabled={savingGroupNote}
-                                  style={{ padding: '5px 12px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                >
-                                  {savingGroupNote ? <RefreshCw size={12} style={{ animation: 'spin 1s linear infinite' }} /> : null}
-                                  Lưu
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setEditingGroupNote(null)}
-                                  disabled={savingGroupNote}
-                                  style={{ padding: '5px 10px', fontSize: '11px' }}
-                                >
-                                  Hủy
-                                </Button>
-                              </div>
-                            ) : (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                {groupNoteStr ? (
-                                  <span
-                                    onClick={() => {
-                                      setEditingGroupNote(grpName);
-                                      setGroupNoteInput(groupNoteStr);
-                                    }}
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '6px',
-                                      padding: '4px 10px',
-                                      backgroundColor: 'var(--bg-secondary)',
-                                      borderRadius: '6px',
-                                      border: '1px dashed var(--border-color)',
-                                      color: 'var(--text-primary)',
-                                      cursor: 'pointer',
-                                      fontSize: '12px'
-                                    }}
-                                    title="Nhấn vào để chỉnh sửa ghi chú"
-                                  >
-                                    <MessageSquare size={13} style={{ color: 'var(--color-primary)' }} />
-                                    <span>Ghi chú: <strong>{renderHighlightedText(groupNoteStr, checklistSearch)}</strong></span>
-                                    <Edit2 size={11} style={{ color: 'var(--text-muted)' }} />
-                                  </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingGroupNote(grpName);
-                                      setGroupNoteInput('');
-                                    }}
-                                    style={{
-                                      border: 'none',
-                                      background: 'transparent',
-                                      cursor: 'pointer',
-                                      color: 'var(--text-muted)',
-                                      fontSize: '12px',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '4px',
-                                      padding: '2px 0'
-                                    }}
-                                    title={`Thêm ghi chú cho mục [${grpName}]`}
-                                  >
-                                    <Plus size={12} />
-                                    <span>+ Thêm ghi chú cho mục này (nếu có)</span>
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          );
-        })()
-      ) : null}
-    </Modal>
-  )}
+      {checklistTargetRes && (
+        <SetupChecklistPopupModal
+          isOpen={true}
+          restaurantId={checklistTargetRes.id}
+          restaurantName={checklistTargetRes.name}
+          onClose={() => setChecklistTargetRes(null)}
+          onSaved={handleSimpleChecklistSaved}
+        />
+      )}
 
   {/* ========================================================
       MODAL: SỔ TAY HƯỚNG DẪN SETUP (SOP CHUẨN)
@@ -2934,11 +2028,7 @@ export const SetupRestaurantPage: React.FC = () => {
               border: formBrand === 'GGG' ? '1px solid var(--border-color)' : '1px solid #FED7AA'
             }}>
               <Sparkles size={16} style={{ flexShrink: 0 }} />
-              {formBrand === 'GGG' ? (
-                <span>Hệ thống sẽ tự động nhân bản trọn bộ <strong>83 hạng mục checklist</strong> chuẩn của GGG khi tạo nhà hàng!</span>
-              ) : (
-                <span>Nhà hàng <strong>The Coffee House</strong> tạm thời chưa có checklist (sẽ không tạo hạng mục checklist).</span>
-              )}
+              <span>Hệ thống sẽ tự động khởi tạo trọn bộ <strong>8 hạng mục checklist chuẩn</strong> khi tạo nhà hàng mới!</span>
             </div>
 
             {/* Chọn Hệ thống NH / Brand */}
@@ -2971,7 +2061,7 @@ export const SetupRestaurantPage: React.FC = () => {
                   />
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text-primary)' }}>GGG</div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Golden Gate (Checklist chuẩn 83 mục)</div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Golden Gate (Checklist chuẩn 8 mục)</div>
                   </div>
                 </label>
 
@@ -2999,7 +2089,7 @@ export const SetupRestaurantPage: React.FC = () => {
                   />
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '13px', color: '#ea580c' }}>The Coffee House</div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>TCH (Tạm thời chưa có checklist)</div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>The Coffee House (Checklist chuẩn 8 mục)</div>
                   </div>
                 </label>
               </div>
@@ -3317,7 +2407,7 @@ export const SetupRestaurantPage: React.FC = () => {
               {!editingRestaurant.can_complete && (
                 <p style={{ margin: '4px 0 0 0', fontSize: '11px', color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <AlertTriangle size={12} />
-                  Cần tích hoàn thành toàn bộ 83 hạng mục checklist để chuyển sang "Đã Hoàn Thành".
+                  Cần hoàn thành toàn bộ 8/8 hạng mục checklist để chuyển sang "Đã Hoàn Thành".
                 </p>
               )}
             </div>
@@ -3485,362 +2575,8 @@ export const SetupRestaurantPage: React.FC = () => {
         </Modal>
       )}
 
-      {/* ========================================================
-          MODAL: THÊM TASK / NHÓM CHECKLIST (ADMIN / SUPER ADMIN)
-      ======================================================== */}
-      {isAddTaskModalOpen && (
-        <Modal
-          isOpen={isAddTaskModalOpen}
-          onClose={() => !isSubmittingTask && setIsAddTaskModalOpen(false)}
-          title="Thêm Task / Nhóm Vào Checklist"
-          maxWidth="560px"
-        >
-          <form onSubmit={handleCreateTask} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {addTaskError && (
-              <Alert type="error" message={addTaskError} />
-            )}
 
-            {/* Mode: Chọn nhóm hay tạo nhóm mới */}
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '8px', color: 'var(--text-primary)' }}>
-                Phân loại nhóm lớn <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <div style={{ display: 'flex', gap: '16px', marginBottom: '10px' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', cursor: 'pointer' }}>
-                  <input
-                    type="radio"
-                    name="groupMode"
-                    value="existing"
-                    checked={addTaskGroupMode === 'existing'}
-                    onChange={() => setAddTaskGroupMode('existing')}
-                  />
-                  Chọn nhóm có sẵn
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', cursor: 'pointer' }}>
-                  <input
-                    type="radio"
-                    name="groupMode"
-                    value="new"
-                    checked={addTaskGroupMode === 'new'}
-                    onChange={() => setAddTaskGroupMode('new')}
-                  />
-                  + Tạo nhóm lớn mới
-                </label>
-              </div>
 
-              {addTaskGroupMode === 'existing' ? (
-                <select
-                  value={addTaskSelectedGroup}
-                  onChange={(e) => setAddTaskSelectedGroup(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: '6px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-secondary)',
-                    color: 'var(--text-primary)',
-                    fontSize: '13px'
-                  }}
-                  required
-                >
-                  <option value="" disabled>-- Chọn nhóm lớn --</option>
-                  {(checklistData?.groups || []).map((grp) => {
-                    const gName = grp.nhom || grp.group_name || '';
-                    return (
-                      <option key={gName} value={gName}>
-                        {gName}
-                      </option>
-                    );
-                  })}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  placeholder="Ví dụ: HỆ THỐNG ÂM THANH, CAMERA GIÁM SÁT..."
-                  value={addTaskNewGroup}
-                  onChange={(e) => setAddTaskNewGroup(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: '6px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-secondary)',
-                    color: 'var(--text-primary)',
-                    fontSize: '13px'
-                  }}
-                  required
-                />
-              )}
-            </div>
-
-            {/* Task Content */}
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-primary)' }}>
-                Nội dung công việc / Task con <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <textarea
-                rows={3}
-                placeholder="Nhập chi tiết đầu việc cần thực hiện (ví dụ: Cấu hình switch Ruijie PoE cho AP...)"
-                value={addTaskContent}
-                onChange={(e) => setAddTaskContent(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  borderRadius: '6px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-secondary)',
-                  color: 'var(--text-primary)',
-                  fontSize: '13px',
-                  fontFamily: 'inherit',
-                  resize: 'vertical'
-                }}
-                required
-              />
-            </div>
-
-            {/* Note */}
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-primary)' }}>
-                Ghi chú ban đầu (không bắt buộc)
-              </label>
-              <input
-                type="text"
-                placeholder="Ghi chú thêm về thiết bị, vị trí hoặc người phụ trách..."
-                value={addTaskNote}
-                onChange={(e) => setAddTaskNote(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  borderRadius: '6px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-secondary)',
-                  color: 'var(--text-primary)',
-                  fontSize: '13px'
-                }}
-              />
-            </div>
-
-            {/* Save to Master Checklist */}
-            <div style={{
-              padding: '10px 12px',
-              backgroundColor: 'var(--color-primary-subtle)',
-              borderRadius: '6px',
-              border: '1px dashed var(--color-primary)'
-            }}>
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', fontSize: '12px' }}>
-                <input
-                  type="checkbox"
-                  checked={addTaskSaveToMaster}
-                  onChange={(e) => setAddTaskSaveToMaster(e.target.checked)}
-                  style={{ marginTop: '2px' }}
-                />
-                <span style={{ color: 'var(--text-primary)', lineHeight: '1.4' }}>
-                  <strong>Áp dụng vào mẫu Checklist chuẩn chung (Master Template)</strong>
-                  <br />
-                  <span style={{ color: 'var(--text-muted)' }}>
-                    Nếu tích chọn, hạng mục này sẽ được lưu vĩnh viễn vào danh mục chuẩn và tự động áp dụng cho tất cả nhà hàng mới tạo sau này.
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            {/* Actions */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAddTaskModalOpen(false);
-                  openImportExcelModal();
-                }}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  color: 'var(--color-primary)',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  padding: 0,
-                  textDecoration: 'underline'
-                }}
-              >
-                <Upload size={13} />
-                Hoặc Nhập nhanh bằng file Excel
-              </button>
-
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsAddTaskModalOpen(false)}
-                  disabled={isSubmittingTask}
-                >
-                  Hủy
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={isSubmittingTask}
-                >
-                  {isSubmittingTask ? 'Đang thêm...' : 'Thêm Vào Checklist'}
-                </Button>
-              </div>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {/* ========================================================
-          MODAL: IMPORT FILE EXCEL CHECKLIST (ADMIN / SUPER ADMIN)
-      ======================================================== */}
-      {isImportExcelModalOpen && (
-        <Modal
-          isOpen={isImportExcelModalOpen}
-          onClose={() => !isImportingExcel && setIsImportExcelModalOpen(false)}
-          title="Nhập File Excel Thêm Nhanh Task / Nhóm Vào Checklist"
-          maxWidth="620px"
-        >
-          <form onSubmit={handleImportExcelSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {importExcelError && (
-              <Alert type="error" message={importExcelError} />
-            )}
-
-            {/* Template Download & Guide */}
-            <div style={{
-              padding: '12px 14px',
-              backgroundColor: 'var(--bg-secondary)',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  File mẫu chuẩn Excel (.xlsx)
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleDownloadTemplate}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
-                >
-                  <Download size={14} />
-                  Tải File Mẫu Excel
-                </Button>
-              </div>
-              <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', lineHeight: '1.5' }}>
-                Cấu trúc file gồm 3 cột:
-                <br />• <strong>Nhóm Hạng Mục</strong> (Cột A): Tên nhóm lớn (ví dụ: <em>RK7-MANAGER, POS THU NGÂN, HỆ THỐNG MẠNG...</em>).
-                <br />• <strong>Nội Dung Công Việc</strong> (Cột B): Tên chi tiết task cần làm (bắt buộc).
-                <br />• <strong>Ghi Chú</strong> (Cột C): Thông tin thêm về thiết bị, vị trí... (tùy chọn).
-              </p>
-            </div>
-
-            {/* File Upload Box */}
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-primary)' }}>
-                Chọn file Excel (.xlsx / .xls) <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <div
-                style={{
-                  border: '2px dashed var(--border-color)',
-                  borderRadius: '8px',
-                  padding: '24px 16px',
-                  textAlign: 'center',
-                  backgroundColor: importFile ? 'var(--color-primary-subtle)' : 'var(--bg-secondary)',
-                  cursor: 'pointer',
-                  position: 'relative'
-                }}
-                onClick={() => document.getElementById('checklist-excel-file-input')?.click()}
-              >
-                <input
-                  id="checklist-excel-file-input"
-                  type="file"
-                  accept=".xlsx, .xls"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      setImportFile(f);
-                      setImportExcelError('');
-                    }
-                  }}
-                  style={{ display: 'none' }}
-                />
-
-                {importFile ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                    <FileSpreadsheet size={36} style={{ color: '#10b981' }} />
-                    <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {importFile.name}
-                    </span>
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      {(importFile.size / 1024).toFixed(1)} KB — Nhấn để chọn file khác
-                    </span>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                    <Upload size={32} style={{ color: 'var(--text-muted)' }} />
-                    <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      Nhấn để chọn file Excel từ máy tính
-                    </span>
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      Hỗ trợ file định dạng .xlsx, .xls
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Save to Master Checklist */}
-            <div style={{
-              padding: '10px 12px',
-              backgroundColor: 'var(--color-primary-subtle)',
-              borderRadius: '6px',
-              border: '1px dashed var(--color-primary)'
-            }}>
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', fontSize: '12px' }}>
-                <input
-                  type="checkbox"
-                  checked={importSaveToMaster}
-                  onChange={(e) => setImportSaveToMaster(e.target.checked)}
-                  style={{ marginTop: '2px' }}
-                />
-                <span style={{ color: 'var(--text-primary)', lineHeight: '1.4' }}>
-                  <strong>Đồng thời lưu vào Mẫu Checklist Chuẩn Chung (Master Template)</strong>
-                  <br />
-                  <span style={{ color: 'var(--text-muted)' }}>
-                    Nếu tích chọn, toàn bộ các đầu việc trong file Excel cũng sẽ được lưu vào mẫu chuẩn và tự động áp dụng cho các nhà hàng tạo mới sau này.
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            {/* Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsImportExcelModalOpen(false)}
-                disabled={isImportingExcel}
-              >
-                Hủy
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={isImportingExcel || !importFile}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Upload size={14} />
-                {isImportingExcel ? 'Đang đọc và import...' : 'Bắt đầu Import'}
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
     </div>
   );
 };

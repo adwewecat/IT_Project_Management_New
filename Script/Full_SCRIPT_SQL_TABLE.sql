@@ -531,6 +531,31 @@ END
 GO
 
 -- ----------------------------------------------------------------------------
+-- BẢNG: [dbo].[SETUP_NH_CHECKLIST_STEPS] (8 Hạng Mục Checklist Setup NH Mới + Ghi chú/Ảnh/File)
+-- ----------------------------------------------------------------------------
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[SETUP_NH_CHECKLIST_STEPS]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE [dbo].[SETUP_NH_CHECKLIST_STEPS] (
+        [id] int IDENTITY(1,1) NOT NULL,
+        [id_nh_new] int NOT NULL,
+        [step_order] int NOT NULL,
+        [title] nvarchar(500) NOT NULL,
+        [is_completed] bit NOT NULL DEFAULT ((0)),
+        [completed_by] nvarchar(100) NULL,
+        [completed_at] datetime NULL,
+        [note] nvarchar(max) NULL,
+        [images_json] nvarchar(max) NULL,
+        [files_json] nvarchar(max) NULL,
+        [updated_at] datetime NULL,
+        CONSTRAINT [PK_SETUP_NH_CHECKLIST_STEPS] PRIMARY KEY CLUSTERED ([id] ASC),
+        CONSTRAINT [FK_SETUP_NH_CHECKLIST_STEPS_NH] FOREIGN KEY ([id_nh_new]) REFERENCES [dbo].[LIST_SETUP_NH_NEW]([id]) ON DELETE CASCADE
+    );
+    CREATE NONCLUSTERED INDEX [IX_SETUP_NH_CHECKLIST_STEPS_NH] ON [dbo].[SETUP_NH_CHECKLIST_STEPS] ([id_nh_new] ASC, [step_order] ASC);
+    PRINT N'Created table [dbo].[SETUP_NH_CHECKLIST_STEPS] successfully.';
+END
+GO
+
+-- ----------------------------------------------------------------------------
 -- BẢNG: [dbo].[CHECKLIST_TEMPLATE]
 -- ----------------------------------------------------------------------------
 IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[CHECKLIST_TEMPLATE]') AND type in (N'U'))

@@ -121,6 +121,7 @@ async def lifespan(app: FastAPI):
             TchCancelBillSchedule,
             TchCancelBillLog,
         )
+        from app.models.setup_restaurant import SetupNhChecklistStep
         from sqlalchemy import text
         Base.metadata.create_all(engine, tables=[
             OvernightDeviceLog.__table__,
@@ -153,6 +154,7 @@ async def lifespan(app: FastAPI):
             TchCancelBillMember.__table__,
             TchCancelBillSchedule.__table__,
             TchCancelBillLog.__table__,
+            SetupNhChecklistStep.__table__,
         ], checkfirst=True)
 
         # Tự động nạp mẫu kịch bản mặc định nếu bảng trống

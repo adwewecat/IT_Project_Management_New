@@ -32,6 +32,12 @@ class ListSetupNhNew(Base):
         cascade="all, delete-orphan",
         order_by="ChecklistSetupNhNewDetail.STT"
     )
+    simple_checklist_steps: Mapped[List["SetupNhChecklistStep"]] = relationship(
+        "SetupNhChecklistStep",
+        back_populates="restaurant",
+        cascade="all, delete-orphan",
+        order_by="SetupNhChecklistStep.step_order"
+    )
 
 
 class ChecklistSetupNhNewMaster(Base):
@@ -71,3 +77,27 @@ class ChecklistSetupNhNewDetail(Base):
         Checklist item is completed if USER_HOANTHANH is set or ACTIVE == False.
         """
         return bool(self.USER_HOANTHANH and self.USER_HOANTHANH.strip()) or (self.ACTIVE is False)
+
+
+class SetupNhChecklistStep(Base):
+    """Bảng lưu 8 đầu mục checklist triển khai Setup Nhà Hàng Mới (kiểu PIM gọn nhẹ kèm ghi chú, ảnh, file)."""
+
+    __tablename__ = "SETUP_NH_CHECKLIST_STEPS"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id_nh_new: Mapped[int] = mapped_column(
+        Integer, ForeignKey("LIST_SETUP_NH_NEW.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    step_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(Unicode(500), nullable=False)
+    is_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    completed_by: Mapped[Optional[str]] = mapped_column(Unicode(100), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(UnicodeText, nullable=True)
+    images_json: Mapped[Optional[str]] = mapped_column(UnicodeText, nullable=True)
+    files_json: Mapped[Optional[str]] = mapped_column(UnicodeText, nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    restaurant: Mapped["ListSetupNhNew"] = relationship(
+        "ListSetupNhNew", back_populates="simple_checklist_steps"
+    )

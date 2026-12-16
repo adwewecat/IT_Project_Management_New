@@ -13,6 +13,9 @@ import {
   ChecklistMasterItemCreatePayload,
   ChecklistMasterItemUpdatePayload,
   ChecklistMasterGroupUpdatePayload,
+  SimpleChecklistResponse,
+  SimpleChecklistStepUpdate,
+  SetupChecklistFileAttachment,
 } from '../types/setupRestaurant';
 
 export const setupRestaurantService = {
@@ -229,6 +232,38 @@ export const setupRestaurantService = {
   // 19. Rename a master group (Admin / Super Admin)
   updateMasterGroup: async (payload: ChecklistMasterGroupUpdatePayload): Promise<{ success: boolean; updated_count: number; message: string }> => {
     const response = await apiClient.put<{ success: boolean; updated_count: number; message: string }>('/setup-restaurants/checklist-master/group', payload);
+    return response.data;
+  },
+
+  // 20. Lấy 8 bước checklist chuẩn (kiểu PIM) cho nhà hàng setup mới
+  getSimpleChecklist: async (restaurantId: number): Promise<SimpleChecklistResponse> => {
+    const response = await apiClient.get<SimpleChecklistResponse>(`/setup-restaurants/${restaurantId}/simple-checklist`);
+    return response.data;
+  },
+
+  // 21. Lưu cập nhật 8 bước checklist (hoàn thành / chưa hoàn thành, ghi chú, ảnh, file)
+  saveSimpleChecklist: async (
+    restaurantId: number,
+    steps: SimpleChecklistStepUpdate[]
+  ): Promise<SimpleChecklistResponse> => {
+    const response = await apiClient.put<SimpleChecklistResponse>(
+      `/setup-restaurants/${restaurantId}/simple-checklist`,
+      { steps }
+    );
+    return response.data;
+  },
+
+  // 22. Upload ảnh hoặc file đính kèm cho từng bước Checklist Setup NH Mới
+  uploadChecklistFiles: async (files: File[]): Promise<{ files: SetupChecklistFileAttachment[] }> => {
+    const formData = new FormData();
+    files.forEach((f) => formData.append('files', f));
+    const response = await apiClient.post<{ files: SetupChecklistFileAttachment[] }>(
+      '/setup-restaurants/upload-checklist-files',
+      formData,
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }
+    );
     return response.data;
   },
 };

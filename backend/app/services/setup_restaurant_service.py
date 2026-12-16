@@ -1,4 +1,5 @@
 import io
+import json
 from datetime import datetime, date
 from typing import Optional, List, Dict, Any, Tuple
 import openpyxl
@@ -7,7 +8,12 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import select, func, and_, or_, desc, asc
 from sqlalchemy.orm import Session
 
-from app.models.setup_restaurant import ListSetupNhNew, ChecklistSetupNhNewMaster, ChecklistSetupNhNewDetail
+from app.models.setup_restaurant import (
+    ListSetupNhNew,
+    ChecklistSetupNhNewMaster,
+    ChecklistSetupNhNewDetail,
+    SetupNhChecklistStep,
+)
 from app.schemas.setup_restaurant import (
     SetupRestaurantCreate,
     SetupRestaurantUpdate,
@@ -24,7 +30,209 @@ from app.schemas.setup_restaurant import (
     ChecklistMasterItemCreate,
     ChecklistMasterItemUpdate,
     ChecklistMasterGroupUpdate,
+    SetupChecklistFileAttachment,
+    SimpleChecklistStepOut,
+    SimpleChecklistSaveRequest,
+    SimpleChecklistResponse,
 )
+
+# 8 hạng mục chuẩn cố định cho popup Checklist Setup NH Mới (giống mô hình PIM gọn nhẹ)
+STANDARD_8_SETUP_STEPS: List[Tuple[int, str]] = [
+    (1, "Tạo Tài khoản gửi tới nhà hàng"),
+    (2, "Gửi thông tin DF Khai báo"),
+    (3, "Gửi thông tin đăng ký tới NCC"),
+    (4, "PC Quản Lý"),
+    (5, "POS Thu Ngân"),
+    (6, "Menu POS"),
+    (7, "CO/SO / Gmonitor"),
+    (8, "Điền thông tin Ngày Khai Trương , mã SAP, Mã RK7,..... Lên Web IT"),
+]
+
+
+def _parse_json_str_list(raw: Optional[str]) -> List[str]:
+    if not raw or not raw.strip():
+        return []
+    try:
+        data = json.loads(raw)
+        if isinstance(data, list):
+            return [str(x).strip() for x in data if isinstance(x, str) and str(x).strip()]
+    except Exception:
+        pass
+    return []
+
+
+def _parse_json_file_list(raw: Optional[str]) -> List[SetupChecklistFileAttachment]:
+    if not raw or not raw.strip():
+        return []
+    try:
+        data = json.loads(raw)
+        if isinstance(data, list):
+            out: List[SetupChecklistFileAttachment] = []
+            for item in data:
+                if isinstance(item, dict) and item.get("url"):
+                    out.append(
+                        SetupChecklistFileAttachment(
+                            name=str(item.get("name") or "Tệp đính kèm"),
+                            url=str(item["url"]),
+                            size=int(item["size"]) if item.get("size") is not None else None,
+                        )
+                    )
+            return out
+    except Exception:
+        pass
+    return []
+
+
+def ensure_simple_checklist_steps(db: Session, restaurant: ListSetupNhNew) -> List[SetupNhChecklistStep]:
+    """
+    Đảm bảo mỗi nhà hàng setup mới đều có đủ 8 bước checklist chuẩn trong SETUP_NH_CHECKLIST_STEPS.
+    - Nếu nhà hàng đã ở trạng thái 'Đã Hoàn Thành' từ trước, tự đánh dấu đủ 8/8 hoàn thành khi khởi tạo.
+    - Nếu là 'Mới - Đang Setup', khởi tạo 8 bước ở trạng thái Chưa Hoàn Thành.
+    """
+    existing = (
+        db.query(SetupNhChecklistStep)
+        .filter(SetupNhChecklistStep.id_nh_new == restaurant.id)
+        .order_by(asc(SetupNhChecklistStep.step_order))
+        .all()
+    )
+    existing_orders = {s.step_order for s in existing}
+    if len(existing_orders) == len(STANDARD_8_SETUP_STEPS):
+        return existing
+
+    is_legacy_done = (restaurant.TRANGTHAI or "").strip() == "Đã Hoàn Thành" and len(existing) == 0
+    now = datetime.now()
+    added = False
+    for order, title in STANDARD_8_SETUP_STEPS:
+        if order in existing_orders:
+            continue
+        step = SetupNhChecklistStep(
+            id_nh_new=restaurant.id,
+            step_order=order,
+            title=title,
+            is_completed=is_legacy_done,
+            completed_by=(restaurant.IT_PHUTRACH or "system") if is_legacy_done else None,
+            completed_at=now if is_legacy_done else None,
+            note="",
+            images_json="",
+            files_json="",
+            updated_at=now if is_legacy_done else None,
+        )
+        db.add(step)
+        added = True
+
+    if added:
+        db.commit()
+        existing = (
+            db.query(SetupNhChecklistStep)
+            .filter(SetupNhChecklistStep.id_nh_new == restaurant.id)
+            .order_by(asc(SetupNhChecklistStep.step_order))
+            .all()
+        )
+    return existing
+
+
+def _to_simple_step_out(step: SetupNhChecklistStep) -> SimpleChecklistStepOut:
+    return SimpleChecklistStepOut(
+        id=step.id,
+        id_nh_new=step.id_nh_new,
+        step_order=step.step_order,
+        title=step.title,
+        is_completed=bool(step.is_completed),
+        completed_by=step.completed_by,
+        completed_at=step.completed_at,
+        note=step.note or "",
+        images=_parse_json_str_list(step.images_json),
+        files=_parse_json_file_list(step.files_json),
+        updated_at=step.updated_at,
+    )
+
+
+def get_simple_checklist(db: Session, res_id: int) -> SimpleChecklistResponse:
+    """Lấy danh sách 8 bước checklist chuẩn (kiểu PIM) cho nhà hàng setup mới."""
+    restaurant = db.get(ListSetupNhNew, res_id)
+    if not restaurant:
+        raise ValueError("Không tìm thấy thông tin nhà hàng")
+
+    steps = ensure_simple_checklist_steps(db, restaurant)
+    step_outs = [_to_simple_step_out(s) for s in steps]
+    total_steps = len(step_outs)
+    completed_steps = sum(1 for s in step_outs if s.is_completed)
+    progress_percent = round(completed_steps / total_steps * 100, 1) if total_steps > 0 else 0.0
+    is_all_completed = total_steps > 0 and completed_steps == total_steps
+
+    return SimpleChecklistResponse(
+        restaurant_id=restaurant.id,
+        restaurant_name=restaurant.TEN_NH or "",
+        brand=restaurant.BRAND or "GGG",
+        it_phutrach=restaurant.IT_PHUTRACH,
+        am_phutrach=restaurant.AM_PHUTRACH,
+        ngay_dukien_khaitruong=restaurant.NGAY_DUKIEN_KHAITRUONG,
+        trangthai=restaurant.TRANGTHAI or "Mới - Đang Setup",
+        total_steps=total_steps,
+        completed_steps=completed_steps,
+        progress_percent=progress_percent,
+        is_all_completed=is_all_completed,
+        steps=step_outs,
+    )
+
+
+def save_simple_checklist(
+    db: Session,
+    res_id: int,
+    payload: SimpleChecklistSaveRequest,
+    username: str,
+) -> SimpleChecklistResponse:
+    """
+    Lưu toàn bộ cập nhật 8 bước checklist (trạng thái Hoàn Thành / Chưa Hoàn Thành,
+    ghi chú, ảnh chụp, file đính kèm). Chỉ chuyển sang 'Đã Hoàn Thành' khi đủ 8/8 bước hoàn thành.
+    """
+    restaurant = db.get(ListSetupNhNew, res_id)
+    if not restaurant:
+        raise ValueError("Không tìm thấy thông tin nhà hàng")
+
+    steps = ensure_simple_checklist_steps(db, restaurant)
+    by_order = {s.step_order: s for s in steps}
+    by_id = {s.id: s for s in steps}
+    now = datetime.now()
+
+    for item in payload.steps:
+        target = by_id.get(item.id) if item.id else None
+        if target is None:
+            target = by_order.get(item.step_order)
+        if target is None:
+            continue
+
+        new_completed = bool(item.is_completed)
+        old_completed = bool(target.is_completed)
+        if new_completed != old_completed:
+            if new_completed:
+                target.is_completed = True
+                target.completed_by = username
+                target.completed_at = now
+            else:
+                target.is_completed = False
+                target.completed_by = None
+                target.completed_at = None
+
+        target.note = (item.note or "").strip()
+        cleaned_images = [str(u).strip() for u in (item.images or []) if str(u).strip()]
+        target.images_json = json.dumps(cleaned_images, ensure_ascii=False) if cleaned_images else ""
+
+        cleaned_files = [
+            {"name": f.name, "url": f.url.strip(), "size": f.size}
+            for f in (item.files or [])
+            if f.url and f.url.strip()
+        ]
+        target.files_json = json.dumps(cleaned_files, ensure_ascii=False) if cleaned_files else ""
+        target.updated_at = now
+
+    all_done = len(steps) > 0 and all(bool(s.is_completed) for s in steps)
+    restaurant.TRANGTHAI = "Đã Hoàn Thành" if all_done else "Mới - Đang Setup"
+    restaurant.NGAY_UPDATE = now
+
+    db.commit()
+    db.refresh(restaurant)
+    return get_simple_checklist(db, res_id)
 
 
 def _compute_item_completed(item: ChecklistSetupNhNewDetail) -> bool:
@@ -110,11 +318,12 @@ def get_setup_restaurants(
 
     items_out = []
     for r in restaurants:
-        # Calculate checklist stats
-        details = db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == r.id).all()
-        tot_groups, comp_groups, grp_pct, tot_tasks, comp_tasks, _ = _compute_restaurant_checklist_stats(details)
+        steps = ensure_simple_checklist_steps(db, r)
+        tot_steps = len(steps)
+        comp_steps = sum(1 for s in steps if s.is_completed)
+        pct_steps = round(comp_steps / tot_steps * 100, 1) if tot_steps > 0 else 0.0
         brand_val = r.BRAND or "GGG"
-        can_comp = (tot_groups > 0 and comp_groups == tot_groups) or (tot_groups == 0 and brand_val.upper() != 'GGG')
+        can_comp = tot_steps > 0 and comp_steps == tot_steps
 
         items_out.append(
             SetupRestaurantOut(
@@ -141,14 +350,14 @@ def get_setup_restaurants(
                 ReviewNote=r.ReviewNote,
                 ReviewedBy=r.ReviewedBy,
                 ReviewedAt=r.ReviewedAt,
-                total_checklist=tot_groups,
-                completed_checklist=comp_groups,
-                progress_percent=grp_pct,
+                total_checklist=tot_steps,
+                completed_checklist=comp_steps,
+                progress_percent=pct_steps,
                 can_complete=can_comp,
-                total_groups=tot_groups,
-                completed_groups=comp_groups,
-                total_tasks=tot_tasks,
-                completed_tasks=comp_tasks,
+                total_groups=tot_steps,
+                completed_groups=comp_steps,
+                total_tasks=tot_steps,
+                completed_tasks=comp_steps,
             )
         )
 
@@ -167,10 +376,12 @@ def get_setup_restaurant_by_id(db: Session, res_id: int) -> Optional[SetupRestau
     if not r:
         return None
 
-    details = db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == r.id).all()
-    tot_groups, comp_groups, grp_pct, tot_tasks, comp_tasks, _ = _compute_restaurant_checklist_stats(details)
+    steps = ensure_simple_checklist_steps(db, r)
+    tot_steps = len(steps)
+    comp_steps = sum(1 for s in steps if s.is_completed)
+    pct_steps = round(comp_steps / tot_steps * 100, 1) if tot_steps > 0 else 0.0
     brand_val = r.BRAND or "GGG"
-    can_comp = (tot_groups > 0 and comp_groups == tot_groups) or (tot_groups == 0 and brand_val.upper() != 'GGG')
+    can_comp = tot_steps > 0 and comp_steps == tot_steps
 
     return SetupRestaurantOut(
         id=r.id,
@@ -196,14 +407,14 @@ def get_setup_restaurant_by_id(db: Session, res_id: int) -> Optional[SetupRestau
         ReviewNote=r.ReviewNote,
         ReviewedBy=r.ReviewedBy,
         ReviewedAt=r.ReviewedAt,
-        total_checklist=tot_groups,
-        completed_checklist=comp_groups,
-        progress_percent=grp_pct,
+        total_checklist=tot_steps,
+        completed_checklist=comp_steps,
+        progress_percent=pct_steps,
         can_complete=can_comp,
-        total_groups=tot_groups,
-        completed_groups=comp_groups,
-        total_tasks=tot_tasks,
-        completed_tasks=comp_tasks,
+        total_groups=tot_steps,
+        completed_groups=comp_steps,
+        total_tasks=tot_steps,
+        completed_tasks=comp_steps,
     )
 
 
@@ -339,29 +550,8 @@ def create_setup_restaurant(
     db.add(restaurant)
     db.flush()
 
-    # 2. Copy master checklist items to detail (Chỉ áp dụng cho GGG; TCH tạm thời chưa có checklist)
-    if brand.upper() == "GGG":
-        master_items = (
-            db.query(ChecklistSetupNhNewMaster)
-            .filter(ChecklistSetupNhNewMaster.ACTIVE == True)
-            .order_by(asc(ChecklistSetupNhNewMaster.id))
-            .all()
-        )
-
-        for m in master_items:
-            detail = ChecklistSetupNhNewDetail(
-                ID_NH_NEW=restaurant.id,
-                STT=m.STT,
-                NOIDUNG=m.NOIDUNG,
-                NHOM=m.NHOM,
-                NGAY_INSERT=datetime.now(),
-                GHICHU="",
-                HOANTHANH=None,
-                NGAY_HOANTHANH=None,
-                USER_HOANTHANH=None,
-                ACTIVE=True  # 1 = pending
-            )
-            db.add(detail)
+    # Khởi tạo 8 hạng mục checklist chuẩn cho nhà hàng setup mới
+    ensure_simple_checklist_steps(db, restaurant)
 
     db.commit()
     db.refresh(restaurant)
@@ -383,9 +573,9 @@ def update_setup_restaurant(
     trangthai_val = payload.get_trangthai()
     # User's core rule: New restaurant MUST complete 100% of checklist to be marked "Đã Hoàn Thành"
     if trangthai_val == "Đã Hoàn Thành":
-        details = db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == res_id).all()
-        total_chk = len(details)
-        completed_chk = sum(1 for d in details if _compute_item_completed(d))
+        steps = ensure_simple_checklist_steps(db, r)
+        total_chk = len(steps)
+        completed_chk = sum(1 for s in steps if s.is_completed)
         if total_chk > 0 and completed_chk < total_chk:
             raise ValueError(
                 f"Nhà hàng chưa hoàn thành toàn bộ checklist ({completed_chk}/{total_chk} mục). "
@@ -455,6 +645,7 @@ def delete_setup_restaurant(db: Session, res_id: int, hard_delete: bool = False)
         return False
 
     if hard_delete:
+        db.query(SetupNhChecklistStep).filter(SetupNhChecklistStep.id_nh_new == res_id).delete()
         db.query(ChecklistSetupNhNewDetail).filter(ChecklistSetupNhNewDetail.ID_NH_NEW == res_id).delete()
         db.delete(r)
     else:
@@ -841,7 +1032,7 @@ def export_restaurant_checklist_excel(db: Session, res_id: int) -> Tuple[io.Byte
     if not r:
         raise ValueError("Không tìm thấy nhà hàng mới tương ứng")
 
-    checklist_data = get_restaurant_checklist(db, res_id)
+    checklist_data = get_simple_checklist(db, res_id)
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -849,12 +1040,17 @@ def export_restaurant_checklist_excel(db: Session, res_id: int) -> Tuple[io.Byte
 
     # Title rows
     ws.merge_cells("A1:G1")
-    ws["A1"] = f"CHECKLIST SETUP NHÀ HÀNG MỚI: {r.TEN_NH.upper()}"
+    ws["A1"] = f"CHECKLIST SETUP NHÀ HÀNG MỚI: {(r.TEN_NH or '').upper()}"
     ws["A1"].font = Font(name="Calibri", size=14, bold=True, color="1F4E79")
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 30
 
-    info_text = f"IT phụ trách: {r.IT_PHUTRACH or 'Chưa phân công'}  |  AM phụ trách: {r.AM_PHUTRACH or 'N/A'}  |  Dự kiến khai trương: {r.NGAY_DUKIEN_KHAITRUONG.strftime('%d/%m/%Y') if r.NGAY_DUKIEN_KHAITRUONG else 'N/A'}  |  Trạng thái: {r.TRANGTHAI} ({checklist_data.completed_items}/{checklist_data.total_items} - {checklist_data.progress_percent}%)"
+    info_text = (
+        f"IT phụ trách: {r.IT_PHUTRACH or 'Chưa phân công'}  |  "
+        f"AM phụ trách: {r.AM_PHUTRACH or 'N/A'}  |  "
+        f"Dự kiến khai trương: {r.NGAY_DUKIEN_KHAITRUONG.strftime('%d/%m/%Y') if r.NGAY_DUKIEN_KHAITRUONG else 'N/A'}  |  "
+        f"Trạng thái: {r.TRANGTHAI} ({checklist_data.completed_steps}/{checklist_data.total_steps} - {checklist_data.progress_percent}%)"
+    )
     ws.merge_cells("A2:G2")
     ws["A2"] = info_text
     ws["A2"].font = Font(name="Calibri", size=10, italic=True, color="555555")
@@ -862,9 +1058,9 @@ def export_restaurant_checklist_excel(db: Session, res_id: int) -> Tuple[io.Byte
     ws.row_dimensions[2].height = 20
 
     # Header
-    headers = ["STT", "Nhóm Hạng Mục", "Nội Dung Checklist", "Trạng Thái", "Ghi Chú", "Người Hoàn Thành", "Ngày Giờ Hoàn Thành"]
-    ws.append([]) # Row 3 blank
-    ws.append(headers) # Row 4
+    headers = ["STT", "Hạng Mục Checklist", "Trạng Thái", "Ghi Chú", "Ảnh / File Đính Kèm", "Người Hoàn Thành", "Ngày Giờ Hoàn Thành"]
+    ws.append([])
+    ws.append(headers)
     ws.row_dimensions[4].height = 25
 
     header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
@@ -884,45 +1080,47 @@ def export_restaurant_checklist_excel(db: Session, res_id: int) -> Tuple[io.Byte
         cell.border = border_thin
 
     current_row = 5
-    stt_counter = 1
+    for step in checklist_data.steps:
+        status_text = "Hoàn thành" if step.is_completed else "Chưa hoàn thành"
+        date_text = step.completed_at.strftime("%d/%m/%Y %H:%M") if step.completed_at else ""
+        att_parts = []
+        if step.images:
+            att_parts.append(f"{len(step.images)} ảnh")
+        if step.files:
+            att_parts.append(", ".join(f.name for f in step.files))
+        att_text = " | ".join(att_parts)
 
-    for group in checklist_data.groups:
-        for item in group.items:
-            status_text = "Hoàn thành" if item.is_completed else "Chưa hoàn thành"
-            date_text = item.NGAY_HOANTHANH.strftime("%d/%m/%Y %H:%M") if item.NGAY_HOANTHANH else ""
+        ws.append([
+            step.step_order,
+            step.title,
+            status_text,
+            step.note or "",
+            att_text,
+            step.completed_by or "",
+            date_text,
+        ])
 
-            ws.append([
-                stt_counter,
-                group.group_name,
-                item.NOIDUNG or "",
-                status_text,
-                item.GHICHU or "",
-                item.USER_HOANTHANH or "",
-                date_text
-            ])
+        row_cell_status = ws.cell(row=current_row, column=3)
+        if step.is_completed:
+            row_cell_status.font = Font(color="2E7D32", bold=True)
+        else:
+            row_cell_status.font = Font(color="D32F2F")
 
-            row_cell_status = ws.cell(row=current_row, column=4)
-            if item.is_completed:
-                row_cell_status.font = Font(color="2E7D32", bold=True)
-            else:
-                row_cell_status.font = Font(color="D32F2F")
+        for c in range(1, len(headers) + 1):
+            cell = ws.cell(row=current_row, column=c)
+            cell.border = border_thin
+            cell.alignment = Alignment(vertical="center")
+            if c in (1, 3, 6, 7):
+                cell.alignment = Alignment(horizontal="center", vertical="center")
 
-            for c in range(1, len(headers) + 1):
-                cell = ws.cell(row=current_row, column=c)
-                cell.border = border_thin
-                cell.alignment = Alignment(vertical="center")
-                if c in (1, 4, 6, 7):
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
-
-            current_row += 1
-            stt_counter += 1
+        current_row += 1
 
     # Column widths
     ws.column_dimensions["A"].width = 6
-    ws.column_dimensions["B"].width = 24
-    ws.column_dimensions["C"].width = 50
-    ws.column_dimensions["D"].width = 16
-    ws.column_dimensions["E"].width = 30
+    ws.column_dimensions["B"].width = 52
+    ws.column_dimensions["C"].width = 18
+    ws.column_dimensions["D"].width = 34
+    ws.column_dimensions["E"].width = 28
     ws.column_dimensions["F"].width = 18
     ws.column_dimensions["G"].width = 20
 
