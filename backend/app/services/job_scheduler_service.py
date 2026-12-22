@@ -1840,15 +1840,50 @@ class JobSchedulerService:
         elif job_id == "job_scan_mail_memo_auto":
             try:
                 from app.services.mail_memo_service import mail_memo_service
-                res = await asyncio.to_thread(mail_memo_service.scan_and_import_memos, 60)
+                # Ưu tiên gọi Local Outlook Agent nếu đang Online (vì Server Production .25 không cài/mở Outlook Desktop)
+                scan_source = "agent" if mail_memo_service.is_agent_online() else "desktop"
+                if scan_source == "agent":
+                    res = await asyncio.to_thread(mail_memo_service.request_agent_scan, 45, 60)
+                else:
+                    res = await asyncio.to_thread(mail_memo_service.scan_and_import_memos, 60)
 
                 end_dt = datetime.now()
                 duration = round((end_dt - start_dt).total_seconds(), 2)
                 end_str = end_dt.strftime("%Y-%m-%d %H:%M:%S")
 
+                # Nếu quét thất bại (VD: Agent Offline và Server không kết nối được Outlook Desktop) -> Báo lỗi thật thay vì 0 có cái mới
+                if not res.get("success", False):
+                    err_msg = res.get("message") or "Không thể thực hiện quét Mail Memo AUTO."
+                    job["status"] = "idle"
+                    job["last_run_at"] = end_str
+                    job["last_duration"] = duration
+                    job["last_status"] = "failed"
+                    job["total_runs"] = job.get("total_runs", 0) + 1
+                    job["failed_runs"] = job.get("failed_runs", 0) + 1
+
+                    err_entry = {
+                        "id": log_id,
+                        "job_id": job_id,
+                        "job_name": job["job_name"],
+                        "started_at": start_str,
+                        "finished_at": end_str,
+                        "duration_seconds": duration,
+                        "status": "failed",
+                        "message": err_msg,
+                        "details": f"Nguồn quét: {scan_source}\nChi tiết: {err_msg}",
+                        "triggered_by": triggered_by,
+                    }
+                    self._logs.insert(0, err_entry)
+                    self._save_config()
+                    self._save_logs()
+                    if (job.get("has_email_notification") or job.get("email_recipients")) and job.get("email_recipients"):
+                        asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
+                    return JobRunLog(**err_entry)
+
                 total_found = res.get("total_found", 0)
                 total_imported = res.get("total_imported", 0)
                 total_skipped = res.get("total_skipped", 0)
+                timed_out = bool(res.get("timed_out", False))
 
                 job["status"] = "idle"
                 job["last_run_at"] = end_str
@@ -1857,18 +1892,24 @@ class JobSchedulerService:
                 job["total_runs"] = job.get("total_runs", 0) + 1
                 job["success_runs"] = job.get("success_runs", 0) + 1
 
-                msg = (
-                    f"Quét Mail Memo AUTO hoàn tất: Tìm thấy {total_found} email, "
-                    f"đã import thành công {total_imported} Memo mới vào hệ thống (Bỏ qua {total_skipped} mã đã có)."
-                )
+                if timed_out:
+                    msg = (
+                        f"Đã gửi lệnh quét Mail Memo AUTO tới Local Agent "
+                        f"(quá thời gian chờ phản hồi 45s, Agent đang xử lý ngầm)."
+                    )
+                else:
+                    msg = (
+                        f"Quét Mail Memo AUTO hoàn tất ({scan_source}): Tìm thấy {total_found} email, "
+                        f"đã import thành công {total_imported} Memo mới vào hệ thống (Bỏ qua {total_skipped} mã đã có)."
+                    )
                 new_items = res.get("new_items", [])
                 items_preview = "\n".join([f"- Memo {it['memo_code']}: {it.get('ten_memo', '')} (Gán IT: {it.get('it_setup')})" for it in new_items[:10]])
                 details = (
-                    f"Chi tiết kết quả Quét Mail Memo AUTO:\n"
+                    f"Chi tiết kết quả Quét Mail Memo AUTO (Nguồn: {scan_source}):\n"
                     f"- Tổng email yêu cầu tạo nút RK tìm thấy: {total_found}\n"
                     f"- Số Memo mới đã thêm vào hệ thống: {total_imported}\n"
                     f"- Số Memo bỏ qua do đã tồn tại: {total_skipped}\n"
-                    f"{items_preview or 'Không có Memo mới phát sinh'}"
+                    f"{items_preview or ('Agent đang xử lý ngầm' if timed_out else 'Không có Memo mới phát sinh')}"
                 )
                 log_entry = {
                     "id": log_id,
@@ -1883,13 +1924,19 @@ class JobSchedulerService:
                     "triggered_by": triggered_by
                 }
 
-                # Nếu không có Memo mới phát sinh (0 có cái mới): Gửi thông báo ngắn gọn tinh giản
+                # Nếu không có Memo mới phát sinh hoặc Agent còn đang xử lý ngầm: Gửi thông báo ngắn gọn rõ ràng
                 if total_imported == 0:
-                    log_entry["custom_subject"] = f"[THÀNH CÔNG] Thông báo thực thi tác vụ: Quét Mail Memo AUTO (Outlook/Salesforce) - 0 có cái mới"
+                    badge_text = (
+                        "Đã gửi lệnh tới Agent (đang xử lý ngầm)"
+                        if timed_out
+                        else f"Không có Memo mới (Tìm thấy {total_found} email, bỏ qua {total_skipped} mã đã có)"
+                    )
+                    subject_suffix = "Đang xử lý ngầm qua Agent" if timed_out else "Không có Memo mới"
+                    log_entry["custom_subject"] = f"[THÀNH CÔNG] Thông báo thực thi tác vụ: Quét Mail Memo AUTO (Outlook/Salesforce) - {subject_suffix}"
                     log_entry["custom_plain"] = (
                         f"Quét Mail Memo AUTO (Outlook/Salesforce) thành công\n"
                         f"Thời gian thực hiện: {end_str}  |  Kích hoạt bởi: {triggered_by}\n"
-                        f"0 có cái mới\n"
+                        f"{badge_text}\n"
                     )
                     log_entry["custom_html"] = f"""
                     <!DOCTYPE html>
@@ -1916,13 +1963,15 @@ class JobSchedulerService:
                                     Thời gian thực hiện: <b>{end_str}</b> &nbsp;|&nbsp; Kích hoạt bởi: <b>{triggered_by}</b>
                                 </div>
                                 <div style="display: inline-block; padding: 6px 14px; border-radius: 6px; background-color: #EFF6FF; color: #1D4ED8; font-weight: bold; font-size: 13px; border: 1px solid #BFDBFE;">
-                                    0 có cái mới
+                                    {badge_text}
                                 </div>
                             </div>
                         </div>
                     </body>
                     </html>
                     """
+                else:
+                    log_entry["custom_subject"] = f"[THÀNH CÔNG] Thông báo thực thi tác vụ: Quét Mail Memo AUTO (Outlook/Salesforce) - Có {total_imported} Memo mới"
 
                 self._logs.insert(0, log_entry)
                 self._save_config()

@@ -128,6 +128,10 @@ npm run dev
      + Modal/Popup co giãn full-width (`max-height: 94vh`, `margin: 8px`), chân trang có `flex-wrap: wrap`.
      + Tuyệt đối không hard-code `min-width > 360px` gây tràn viewport.
 
+### [2026-12-22] - Sửa Lỗi `Quét Mail Memo AUTO` Luôn Gửi Email `0 có cái mới`
+- **Nguyên nhân**: Job `job_scan_mail_memo_auto` trên Server `.25` gọi thẳng `scan_and_import_memos(60)` (mở Outlook Desktop không có trên server) thay vì `request_agent_scan` qua Local Agent đang Online, và không kiểm tra `res.get("success")` nên nuốt lỗi thành `[THÀNH CÔNG] - 0 có cái mới`.
+- **Khắc phục**: Ưu tiên `request_agent_scan(45, 60)` khi Agent Online, báo `failed` kèm lỗi thật khi thất bại, phân biệt `timed_out`, chỉnh câu chữ email rõ ràng (`Có N Memo mới` / `Không có Memo mới (Tìm thấy X email, bỏ qua Y mã đã có)`), và set `_scan_done_event` khi danh sách email rỗng.
+
 ### [2026-12-16] - Sửa Lỗi Dán Ảnh `Ctrl+V` Bị Nhân Đôi (Double 2 Hình) Trong Popup Cập Nhật PIM (`PimPage.tsx`)
 - **Nguyên nhân**: `handlePasteSetupImages` trên vùng Dropzone Mục 4 thiếu `e.stopPropagation()`, làm sự kiện `paste` nổi bọt lên `window` và chạy tiếp `handleGlobalWindowPaste` lần thứ 2.
 - **Khắc phục**: Thêm `e.stopPropagation()` và kiểm tra `if (e.defaultPrevented) return` ở tất cả listener `paste` tại `PimPage.tsx` và `SetupChecklistPopupModal.tsx`. Build lại `frontend/dist` và kiểm thử Playwright xác nhận dán 1 ảnh ra đúng 1 hình (`0` lỗi console).

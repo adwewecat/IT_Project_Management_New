@@ -188,9 +188,12 @@ class MailMemoService:
             return self._last_scan_result
         return {
             "success": True,
+            "timed_out": True,
             "message": "Đã gửi lệnh quét tới Agent trên máy bạn. Quá trình quét đang diễn ra ngầm.",
             "total_found": 0,
             "total_imported": 0,
+            "total_skipped": 0,
+            "new_items": [],
         }
 
     def get_status(self) -> Dict[str, Any]:
@@ -426,7 +429,7 @@ class MailMemoService:
             self._config["last_scan_at"] = now_str
             self._config["last_scanned_count"] = 0
             self._save_config()
-            return {
+            empty_result = {
                 "success": True,
                 "message": "Không tìm thấy email yêu cầu tạo nút RK mới nào cần import.",
                 "total_found": 0,
@@ -435,6 +438,9 @@ class MailMemoService:
                 "new_items": [],
                 "skipped_items": [],
             }
+            self._last_scan_result = empty_result
+            self._scan_done_event.set()
+            return empty_result
 
         # 2. Xử lý lưu vào Database (Nhóm theo mã Memo để gộp các Sub-Memo nếu có)
         db: Session = SessionLocal()

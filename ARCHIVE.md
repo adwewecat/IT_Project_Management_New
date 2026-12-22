@@ -5,6 +5,11 @@
 
 <!-- Archived entries go below, newest archived at top -->
 
+- **[2026-11-20] Sửa nút "Áp dụng" & thanh công cụ tab Nhật Ký 3CX không ép chạy Direct từ Server khi Relay đang Online (`LogsTab.tsx`)**
+  - **Root Cause:** Kiểm tra `relay_worker.log` trên `PC_CTY` xác nhận 100% tác vụ đi qua Relay (`Task #15`, `#16`, `#17`) đều thành công ngay lần đầu; nguyên nhân "lúc lỗi lúc thành công" là nút `⚡ Direct` trên từng dòng và `Chạy Trực Tiếp Ngay (Direct)` ở toolbar tab Nhật Ký ép `force_direct: true` chạy thẳng trên Server `.25` (nơi tường lửa Datacenter chặn port `5001`), khiến mỗi lần bấm ở tab Nhật Ký đều thất bại trong khi bấm qua tab Lịch trực / Relay đều thành công.
+  - **Done:** Đổi nút chính trên từng dòng của [LogsTab.tsx](file:///d:/LAPTRINH/IT_Project_Management_New/frontend/src/components/admin/hotline3cx/LogsTab.tsx) thành **`Áp dụng`** (`forceDirect = false`, luôn chạy đúng theo cấu hình Relay/Direct); khi `execution_mode === 'RELAY'` và `relay_online === true`, toolbar hiển thị **`Áp Dụng Ca Hiện Tại (Qua Relay)`** và ẩn nút Direct gây nhầm lẫn (chỉ hiển thị **`Thử Direct (Từ Server)`** khi Relay đang Offline); làm rõ cảnh báo trên checkbox Direct trong [ApplyNowConfirmModal.tsx](file:///d:/LAPTRINH/IT_Project_Management_New/frontend/src/components/admin/hotline3cx/ApplyNowConfirmModal.tsx).
+  - **Verification:** `cmd /c "npm run build"` exit code `0` (`dist/web.config` `True`, zero TS6133), Playwright harness xác nhận khi Relay Online hiển thị `Áp Dụng Ca Hiện Tại (Qua Relay)`, `hasDirectWhenOnline: false`, bấm thanh công cụ/từng dòng đều gửi `direct=false`, khi Offline hiện `Thử Direct (Từ Server)` với `0` lỗi console.
+
 - **[2026-11-20] Thêm đường ngăn cách 2 gạch dài giữa nhóm Lịch Đang Chờ và Đã Triển Khai (`MongoDbParamManagementTask.tsx`)**
   - **Done:** Bổ sung `orderedScheduledJobs` (`useMemo`) giữ các lịch `PENDING` / `RUNNING` ở nhóm trên và các lịch đã chạy (`COMPLETED` / `FAILED`) ở nhóm dưới, đồng thời chèn hàng ngăn cách **`2 gạch dài`** toàn chiều rộng bảng (`colSpan={8}`, 2 thanh ngang `height: 2px`) tại ranh giới chuyển tiếp giữa 2 nhóm; bổ sung `zIndex: 10` cho `<thead>` sticky.
   - **Verification:** `cmd /c "npm run build"` exit code `0` (`dist/web.config` `True`), Playwright harness xác nhận sắp xếp đúng nhóm + render 2 thanh ngăn toàn bảng với `0` lỗi console.
