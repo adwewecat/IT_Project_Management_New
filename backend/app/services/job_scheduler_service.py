@@ -1122,6 +1122,8 @@ class JobSchedulerService:
                 self._logs.insert(0, err_entry)
                 self._save_config()
                 self._save_logs()
+                if (job.get("has_email_notification") or job.get("email_recipients")) and job.get("email_recipients"):
+                    asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
                 return JobRunLog(**err_entry)
 
         # 3. Real execution for Check VPN Restaurants
@@ -1223,6 +1225,8 @@ class JobSchedulerService:
                 self._logs.insert(0, err_entry)
                 self._save_config()
                 self._save_logs()
+                if (job.get("has_email_notification") or job.get("email_recipients")) and job.get("email_recipients"):
+                    asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
                 return JobRunLog(**err_entry)
 
         # 4. Real execution for Check Internet WAN Restaurants
@@ -1324,6 +1328,8 @@ class JobSchedulerService:
                 self._logs.insert(0, err_entry)
                 self._save_config()
                 self._save_logs()
+                if (job.get("has_email_notification") or job.get("email_recipients")) and job.get("email_recipients"):
+                    asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
                 return JobRunLog(**err_entry)
 
         # Real execution for Review Missing Restaurant Info
@@ -1427,6 +1433,8 @@ class JobSchedulerService:
                 self._logs.insert(0, err_entry)
                 self._save_config()
                 self._save_logs()
+                if (job.get("has_email_notification") or job.get("email_recipients")) and job.get("email_recipients"):
+                    asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
                 return JobRunLog(**err_entry)
 
         # 6. Real execution for Compress DB Backup & Clean Files > 30 Days
@@ -1665,6 +1673,8 @@ class JobSchedulerService:
                 self._logs.insert(0, err_entry)
                 self._save_config()
                 self._save_logs()
+                if (job.get("has_email_notification") or job.get("email_recipients")) and job.get("email_recipients"):
+                    asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
                 return JobRunLog(**err_entry)
 
         # 9. Real execution for Ticket Batch By Category (Đóng Ticket Hàng Loạt 3CX)
@@ -2007,6 +2017,8 @@ class JobSchedulerService:
                 self._logs.insert(0, err_entry)
                 self._save_config()
                 self._save_logs()
+                if (job.get("has_email_notification") or job.get("email_recipients")) and job.get("email_recipients"):
+                    asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
                 return JobRunLog(**err_entry)
 
         # 12. Real execution for Check MongoDB & Mosquitto Broker
@@ -2182,6 +2194,8 @@ class JobSchedulerService:
                 self._logs.insert(0, err_entry)
                 self._save_config()
                 self._save_logs()
+                if (job.get("has_email_notification") or job.get("email_recipients")) and job.get("email_recipients"):
+                    asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
                 return JobRunLog(**err_entry)
 
         # 14. Real execution for PIM Requests Sync & Auto Assignment
@@ -2577,6 +2591,8 @@ class JobSchedulerService:
                 self._logs.insert(0, err_entry)
                 self._save_config()
                 self._save_logs()
+                if (job.get("has_email_notification") or job.get("email_recipients")) and job.get("email_recipients"):
+                    asyncio.create_task(asyncio.to_thread(self._send_job_execution_email, job, err_entry))
                 return JobRunLog(**err_entry)
 
         # 17. Safe Simulation for other jobs
