@@ -254,9 +254,9 @@ export const SystemOutageListTab: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minHeight: 0, overflow: 'hidden' }}>
       {/* Top Action Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <h2 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
             Nhật Ký Sự Cố Toàn Hệ Thống / Lỗi Diện Rộng
@@ -308,22 +308,25 @@ export const SystemOutageListTab: React.FC = () => {
       </div>
 
       {/* Monthly & Time Statistics Bar */}
-      <SystemOutageStats
-        stats={stats}
-        selectedMonth={selectedMonth}
-        onMonthChange={setSelectedMonth}
-      />
+      <div style={{ flexShrink: 0 }}>
+        <SystemOutageStats
+          stats={stats}
+          selectedMonth={selectedMonth}
+          onMonthChange={setSelectedMonth}
+        />
+      </div>
 
       {/* Filter Bar */}
       <div
         style={{
-          padding: '12px 14px',
+          padding: '10px 14px',
           backgroundColor: 'var(--bg-primary, #FFFFFF)',
           borderRadius: 'var(--radius-md, 8px)',
           border: '1px solid var(--border-color, #E2E8F0)',
           display: 'flex',
           flexDirection: 'column',
           gap: '10px',
+          flexShrink: 0,
         }}
       >
         <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1.2fr 1fr auto', gap: '10px', alignItems: 'flex-end' }}>
@@ -446,15 +449,19 @@ export const SystemOutageListTab: React.FC = () => {
       {/* Data Table */}
       <div
         style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
           border: '1px solid var(--border-color, #E2E8F0)',
           borderRadius: 'var(--radius-md, 8px)',
           overflow: 'hidden',
           backgroundColor: 'var(--bg-primary, #FFFFFF)',
         }}
       >
-        <div style={{ overflowX: 'auto' }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-            <thead>
+            <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
               <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '2px solid #E2E8F0', color: '#475569', fontSize: '12px', fontWeight: 700 }}>
                 <th style={{ padding: '10px 12px', width: '70px', textAlign: 'center' }}>MÃ ID</th>
                 <th style={{ padding: '10px 12px', width: '135px' }}>THỜI GIAN BẮT ĐẦU</th>

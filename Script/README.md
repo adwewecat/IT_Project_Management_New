@@ -128,6 +128,10 @@ npm run dev
      + Modal/Popup co giãn full-width (`max-height: 94vh`, `margin: 8px`), chân trang có `flex-wrap: wrap`.
      + Tuyệt đối không hard-code `min-width > 360px` gây tràn viewport.
 
+### [2026-12-22] - Sửa Lỗi Không Cuộn Xuống Được Danh Sách Tại Tab `Lỗi Toàn Hệ Thống / Lỗi Diện Rộng` (`SystemOutageListTab.tsx`)
+- **Nguyên nhân**: Container ngoài tại `IncidentListPage.tsx` đặt `height: 100%, overflow: hidden`, nhưng `SystemOutageListTab.tsx` thiếu `flex: 1, minHeight: 0, overflow: hidden` và vùng cuộn bảng thiếu `flex: 1, minHeight: 0, overflow: auto`, làm bảng bị cắt cứng ở đáy màn hình không lăn chuột xuống được.
+- **Khắc phục**: Bổ sung flexbox viewport (`flex: 1, minHeight: 0`), `flexShrink: 0` cho các khối cố định phía trên, `overflow: 'auto'` cuộn độc lập trong bảng và `position: sticky, top: 0` cho tiêu đề `thead`. Build sạch `frontend/dist` (`dist/web.config` `True`).
+
 ### [2026-12-22] - Sửa Lỗi `Quét Mail Memo AUTO` Luôn Gửi Email `0 có cái mới`
 - **Nguyên nhân**: Job `job_scan_mail_memo_auto` trên Server `.25` gọi thẳng `scan_and_import_memos(60)` (mở Outlook Desktop không có trên server) thay vì `request_agent_scan` qua Local Agent đang Online, và không kiểm tra `res.get("success")` nên nuốt lỗi thành `[THÀNH CÔNG] - 0 có cái mới`.
 - **Khắc phục**: Ưu tiên `request_agent_scan(45, 60)` khi Agent Online, báo `failed` kèm lỗi thật khi thất bại, phân biệt `timed_out`, chỉnh câu chữ email rõ ràng (`Có N Memo mới` / `Không có Memo mới (Tìm thấy X email, bỏ qua Y mã đã có)`), và set `_scan_done_event` khi danh sách email rỗng.
