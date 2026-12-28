@@ -128,6 +128,10 @@ npm run dev
      + Modal/Popup co giãn full-width (`max-height: 94vh`, `margin: 8px`), chân trang có `flex-wrap: wrap`.
      + Tuyệt đối không hard-code `min-width > 360px` gây tràn viewport.
 
+### [2026-12-28] - Sửa Đồng Bộ `BM - Tổ 33` (SharePoint `Tổ 33 Contact Hub.xlsx`) Cho Phần CC Tại `Template Mẫu Gửi Mail Memo`
+- **Nguyên nhân**: SharePoint nội bộ trả về `403 FORBIDDEN` (yêu cầu đăng nhập Microsoft 365 nên server không tự tải ngầm được). Đồng thời `sync_bm_from_excel` / `sync_bm_from_text` cũ không nhận diện cột `Phân loại` (`BM - Tổ 33`) & `Thông tin Nhãn của tổ 33`, không tách nhiều nhãn cách nhau dấu `,`, và không ánh xạ alias (`Sumogoya -> Sumo Yakiniku`...).
+- **Khắc phục**: Bổ sung chuẩn hóa + alias brand (`_BRAND_ALIAS_TO_CANONICAL`), tách nhãn theo dấu phẩy/chấm phẩy/xuống dòng, lọc đúng `BM` theo cột `Phân loại`, hỗ trợ cả upload `.xlsx` và dán bảng Tab 10 cột từ SharePoint (`backend/app/services/memo_service.py`, `frontend/src/components/memo/MemoTemplateManager.tsx`). Đã pass `pytest tests/test_memo_bm_sync.py -v` (`4/4`) và build `frontend/dist`.
+
 ### [2026-12-22] - Sửa Lỗi Không Cuộn Xuống Được Danh Sách Tại Tab `Lỗi Toàn Hệ Thống / Lỗi Diện Rộng` (`SystemOutageListTab.tsx`)
 - **Nguyên nhân**: Container ngoài tại `IncidentListPage.tsx` đặt `height: 100%, overflow: hidden`, nhưng `SystemOutageListTab.tsx` thiếu `flex: 1, minHeight: 0, overflow: hidden` và vùng cuộn bảng thiếu `flex: 1, minHeight: 0, overflow: auto`, làm bảng bị cắt cứng ở đáy màn hình không lăn chuột xuống được.
 - **Khắc phục**: Bổ sung flexbox viewport (`flex: 1, minHeight: 0`), `flexShrink: 0` cho các khối cố định phía trên, `overflow: 'auto'` cuộn độc lập trong bảng và `position: sticky, top: 0` cho tiêu đề `thead`. Build sạch `frontend/dist` (`dist/web.config` `True`).

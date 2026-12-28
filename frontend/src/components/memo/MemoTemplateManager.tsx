@@ -1532,10 +1532,10 @@ export const MemoTemplateManager: React.FC = () => {
               color: '#92400E',
             }}
           >
-            <strong>Hướng dẫn:</strong> Dữ liệu BM nằm trên file SharePoint của công ty. Bạn có thể mở link SharePoint, sau đó:{' '}
+            <strong>Hướng dẫn:</strong> Link SharePoint nội bộ yêu cầu đăng nhập Microsoft 365 nên không tự tải ngầm không xác thực được. Mở link SharePoint, lọc cột <strong>Phân loại = BM - Tổ 33</strong>, sau đó:{' '}
             <ul style={{ margin: '4px 0 0', paddingLeft: '20px' }}>
-              <li><strong>Cách 1:</strong> Chọn File &gt; Download a Copy (.xlsx) rồi tải file lên bên dưới.</li>
-              <li><strong>Cách 2:</strong> Bôi đen các dòng trong bảng Excel SharePoint, nhấn Ctrl+C rồi dán vào ô bên dưới.</li>
+              <li><strong>Cách 1:</strong> Chọn File &gt; Download a Copy (.xlsx) rồi tải file lên bên dưới (hệ thống tự lọc <code>BM - Tổ 33</code>, tách nhiều nhãn cách nhau dấu phẩy và tự khớp tên Brand như <code>Sumogoya → Sumo Yakiniku</code>).</li>
+              <li><strong>Cách 2:</strong> Bôi đen các dòng <code>BM - Tổ 33</code> trong bảng Excel SharePoint, nhấn Ctrl+C rồi dán thẳng vào ô bên dưới.</li>
             </ul>
           </div>
 

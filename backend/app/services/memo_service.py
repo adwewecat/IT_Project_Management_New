@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import unicodedata
 from typing import Optional, List, Dict, Any, Set
 from datetime import datetime, date
 from sqlalchemy.orm import Session
@@ -1347,35 +1348,122 @@ def delete_memo_template_brand(db: Session, brand_id: int) -> bool:
     return True
 
 
+_BRAND_ALIAS_TO_CANONICAL: Dict[str, str] = {
+    "sumogoya": "Sumo Yakiniku",
+    "sumo": "Sumo Yakiniku",
+    "sumoyakiniku": "Sumo Yakiniku",
+    "chibo": "Chibo",
+    "daoniuguo": "Dao Niu Guo",
+    "hutong": "Hutong",
+    "isushi": "iSushi",
+    "kichikichi": "Kichi Kichi",
+    "pizza360": "Pizza 360",
+    "chixmax": "Chixmax",
+    "unionpizza": "Union Pizza",
+    "woomaster": "Woomaster",
+    "wowyakiniku": "Wow!Yakiniku",
+    "sushix": "SushiX",
+    "cloudpot": "Cloud Pot",
+    "mamasbakery": "Mama's Bakery",
+    "universalcoffee": "Universal Coffee",
+    "phoinnchina": "Phở Inn China",
+    "iwanaphocom": "Phở Inn",
+    "iwanapho": "Phở Inn",
+    "phoinn": "Phở Inn",
+    "vuvuzela": "Vuvuzela",
+    "yutang": "Yu Tang",
+    "hangcuonpho37th": "Hàng Cuốn",
+    "hangcuon": "Hàng Cuốn",
+    "lachcalachcach": "Lách Ca Lách Cách",
+    "lachtach": "Lách Ta Lách Tách",
+    "lachtalachtach": "Lách Ta Lách Tách",
+    "chacavanvan": "Chả cá Vạn Vạn",
+    "crystaljade": "Crystal Jade",
+    "ngonyaramen": "NgonYa",
+    "ngonya": "NgonYa",
+    "ashima": "Ashima",
+    "ashimaforest": "Ashima Forest",
+    "shogun": "Shogun",
+    "happybull": "Happy Bull",
+    "mantangguo": "Man Tang Guo",
+    "manwah": "Manwah",
+    "bluebay": "Blue Bay",
+    "kpub": "K-Pub",
+    "gogihouse": "Gogi House",
+}
+
+
+def _normalize_brand_key(name: str) -> str:
+    raw = (name or "").strip().lower().replace("đ", "d").replace("Đ", "d")
+    no_accent = "".join(
+        c for c in unicodedata.normalize("NFD", raw) if unicodedata.category(c) != "Mn"
+    )
+    return re.sub(r"[^a-z0-9]", "", no_accent)
+
+
+def _split_brand_labels(raw_val: str) -> List[str]:
+    if not raw_val:
+        return []
+    parts = re.split(r"[,;\n|]+", str(raw_val))
+    return [p.strip() for p in parts if p and p.strip()]
+
+
+def _canonicalize_brand_name(raw_name: str) -> str:
+    clean = (raw_name or "").strip()
+    if not clean:
+        return ""
+    norm = _normalize_brand_key(clean)
+    return _BRAND_ALIAS_TO_CANONICAL.get(norm, clean)
+
+
+def _merge_brand_bm_mapping(target: Dict[str, List[str]], raw_brand: str, emails: List[str]) -> None:
+    canonical = _canonicalize_brand_name(raw_brand)
+    if not canonical:
+        return
+    bucket = target.setdefault(canonical, [])
+    existing_lower = {e.lower() for e in bucket}
+    for em in emails:
+        clean_em = (em or "").strip()
+        if clean_em and "@" in clean_em and clean_em.lower() not in existing_lower:
+            bucket.append(clean_em)
+            existing_lower.add(clean_em.lower())
+
+
 def sync_bm_from_parsed_dict(db: Session, brand_to_bms: Dict[str, List[str]]) -> Dict[str, Any]:
     base_cc = _get_config_value(db, "base_cc_emails", DEFAULT_BASE_CC_EMAILS)
     updated_brands = []
 
+    # Gom nhóm lại theo tên nhãn hàng chuẩn hóa (tránh trùng Sumogoya vs Sumo Yakiniku)
+    merged: Dict[str, List[str]] = {}
     for brand_name, bm_list in brand_to_bms.items():
-        clean_name = brand_name.strip()
-        if not clean_name:
-            continue
+        _merge_brand_bm_mapping(merged, brand_name, bm_list)
 
+    all_existing = db.execute(select(MemoTemplateBrand)).scalars().all()
+    existing_by_norm: Dict[str, MemoTemplateBrand] = {}
+    for row in all_existing:
+        key = _normalize_brand_key(row.brand_name)
+        if key and (key not in existing_by_norm or (row.active and not existing_by_norm[key].active)):
+            existing_by_norm[key] = row
+
+    for canonical_name, bm_list in merged.items():
         unique_bms = list(dict.fromkeys([e.strip() for e in bm_list if e.strip() and "@" in e]))
         bm_str = "; ".join(unique_bms)
         full_cc = f"{bm_str}; {base_cc}" if bm_str else base_cc
 
-        brand = db.execute(
-            select(MemoTemplateBrand).where(func.lower(MemoTemplateBrand.brand_name) == clean_name.lower())
-        ).scalar_one_or_none()
-
+        brand = existing_by_norm.get(_normalize_brand_key(canonical_name))
         if brand:
             brand.cc_emails = full_cc
             brand.active = True
             updated_brands.append({"brand": brand.brand_name, "bm": bm_str, "action": "updated"})
         else:
             new_brand = MemoTemplateBrand(
-                brand_name=clean_name,
+                brand_name=canonical_name,
                 cc_emails=full_cc,
                 active=True
             )
             db.add(new_brand)
-            updated_brands.append({"brand": clean_name, "bm": bm_str, "action": "created"})
+            existing_by_norm[_normalize_brand_key(canonical_name)] = new_brand
+            updated_brands.append({"brand": canonical_name, "bm": bm_str, "action": "created"})
 
     db.commit()
     return {
@@ -1402,50 +1490,101 @@ def sync_bm_from_excel(db: Session, file_bytes: bytes) -> Dict[str, Any]:
 
         for r_idx, row in enumerate(rows[:15]):
             row_str = [str(c or "").strip().lower() for c in row]
+            c_brand = -1
+            c_role = -1
+            c_email = -1
             for c_idx, val in enumerate(row_str):
-                if "nhãn hàng" in val or "nhãn" in val or "brand" in val:
-                    brand_col = c_idx
-                elif "vai trò" in val or "role" in val or "chức vụ" in val:
-                    role_col = c_idx
+                if "thông tin nhãn" in val or "nhãn hàng" in val or "nhãn" in val or "brand" in val:
+                    c_brand = c_idx
+                elif "phân loại" in val or "vai trò" in val or "role" in val or "chức vụ" in val:
+                    c_role = c_idx
                 elif "email" in val or "mail" in val:
-                    email_col = c_idx
+                    c_email = c_idx
 
-            if brand_col != -1 and email_col != -1:
+            if c_brand != -1 and c_email != -1:
                 header_row_idx = r_idx
+                brand_col = c_brand
+                role_col = c_role
+                email_col = c_email
                 break
 
         if header_row_idx != -1 and brand_col != -1 and email_col != -1:
             for row in rows[header_row_idx + 1:]:
                 if len(row) <= max(brand_col, email_col):
                     continue
-                brand_val = str(row[brand_col] or "").strip()
+                brand_raw = str(row[brand_col] or "").strip()
                 email_val = str(row[email_col] or "").strip()
                 role_val = str(row[role_col] or "").strip().upper() if role_col != -1 and len(row) > role_col else ""
 
-                if not brand_val or not email_val or "@" not in email_val:
+                if not brand_raw or not email_val or "@" not in email_val:
                     continue
 
-                if role_col != -1 and role_val and "BM" not in role_val:
+                # Lọc đúng các dòng BM (VD: 'BM - Tổ 33') khi file có cột Phân loại / Vai trò
+                if role_col != -1 and "BM" not in role_val:
                     continue
 
-                if brand_val not in brand_to_bms:
-                    brand_to_bms[brand_val] = []
-                if email_val not in brand_to_bms[brand_val]:
-                    brand_to_bms[brand_val].append(email_val)
+                for single_brand in _split_brand_labels(brand_raw):
+                    _merge_brand_bm_mapping(brand_to_bms, single_brand, [email_val])
 
     if not brand_to_bms:
-        raise ValueError("Không tìm thấy dữ liệu cột 'Nhãn hàng' và 'Email' (với Vai trò 'BM') trong file Excel.")
+        raise ValueError(
+            "Không tìm thấy dữ liệu hợp lệ (cột 'Thông tin Nhãn của tổ 33' / 'Nhãn hàng', "
+            "'Email' và lọc 'Phân loại' = 'BM - Tổ 33') trong file Excel."
+        )
 
     return sync_bm_from_parsed_dict(db, brand_to_bms)
 
 
 def sync_bm_from_text(db: Session, text_content: str) -> Dict[str, Any]:
-    lines = text_content.strip().split("\n")
+    lines = text_content.strip().splitlines()
     brand_to_bms: Dict[str, List[str]] = {}
     email_regex = re.compile(r"([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)")
 
     for line in lines:
-        parts = [p.strip() for p in re.split(r"[\t;,|]", line) if p.strip()]
+        if not line.strip():
+            continue
+
+        # Trường hợp copy bảng trực tiếp từ SharePoint / Excel (phân tách bằng Tab)
+        if "\t" in line:
+            cols = [p.strip() for p in line.split("\t")]
+            lower_line = " ".join(cols).lower()
+            if ("mã nv" in lower_line or "phân loại" in lower_line or "thông tin nhãn" in lower_line) and not email_regex.search(line):
+                continue
+
+            # Nếu là bảng Tổ 33 nhiều cột (>= 4 cột), lọc chỉ lấy dòng có chứa 'BM' ở cột Phân loại (cột 1 hoặc 0)
+            email_col_idx = -1
+            found_emails: List[str] = []
+            for idx, col in enumerate(cols):
+                matches = email_regex.findall(col)
+                if matches:
+                    email_col_idx = idx
+                    found_emails.extend(matches)
+                    break
+
+            if not found_emails or email_col_idx == -1:
+                continue
+
+            if len(cols) >= 4:
+                role_check = f"{cols[0]} {cols[1]}".upper()
+                if "BM" not in role_check:
+                    continue
+                # Ưu tiên cột nhãn nằm sau cột Email (Tổ 33 Contact Hub: Email ở cột I, Nhãn ở cột J)
+                after_email = [c for c in cols[email_col_idx + 1:] if c]
+                brand_raw = after_email[-1] if after_email else ""
+            else:
+                # Bảng 2-3 cột đơn giản (Nhãn hàng \t Email)
+                other_cols = [c for idx, c in enumerate(cols) if idx != email_col_idx and c]
+                brand_raw = other_cols[0] if other_cols else ""
+                if brand_raw.isdigit() and len(other_cols) > 1:
+                    brand_raw = other_cols[1]
+
+            if brand_raw:
+                for single_brand in _split_brand_labels(brand_raw):
+                    _merge_brand_bm_mapping(brand_to_bms, single_brand, found_emails)
+            continue
+
+        # Định dạng cũ (dấu ; , |)
+        parts = [p.strip() for p in re.split(r"[;,|]", line) if p.strip()]
         if len(parts) < 2:
             continue
 
@@ -1462,14 +1601,10 @@ def sync_bm_from_text(db: Session, text_content: str) -> Dict[str, Any]:
             brand_name = parts[1] if parts[0].isdigit() and len(parts) > 1 else parts[0]
 
         if brand_name and found_emails:
-            if brand_name not in brand_to_bms:
-                brand_to_bms[brand_name] = []
-            for em in found_emails:
-                if em not in brand_to_bms[brand_name]:
-                    brand_to_bms[brand_name].append(em)
+            _merge_brand_bm_mapping(brand_to_bms, brand_name, found_emails)
 
     if not brand_to_bms:
-        raise ValueError("Không tìm thấy dòng dữ liệu nào có Tên nhãn hàng và Email hợp lệ.")
+        raise ValueError("Không tìm thấy dòng dữ liệu nào có Tên nhãn hàng và Email BM hợp lệ.")
 
     return sync_bm_from_parsed_dict(db, brand_to_bms)
 
