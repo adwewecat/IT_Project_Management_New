@@ -703,9 +703,9 @@ class MongoDBService:
 
         results: List[AppParamItem] = []
         for r in records:
-            p_code = str(r.get("paramCode") or "")
-            p_name = str(r.get("paramName") or "")
-            note = str(r.get("note") or "")
+            p_code = str(r.get("paramCode") or "").strip()
+            p_name = str(r.get("paramName") or "").strip()
+            note = str(r.get("note") or "").strip()
             val = str(r.get("value") or "")
 
             if search and search.strip():
@@ -740,26 +740,36 @@ class MongoDBService:
         client = MongoClient(payload.host, payload.port, serverSelectionTimeoutMS=4000)
         col = client["G_ORDER"]["APP_PARAM"]
 
+        clean_code = (param_code or "").strip()
         existing = col.find_one({"paramCode": param_code})
+        if not existing and clean_code:
+            existing = col.find_one({"paramCode": clean_code})
+        if not existing and clean_code:
+            # Hỗ trợ các bản ghi MongoDB bị dính ký tự trắng/tab ở đầu hoặc cuối (VD: 'ROLE_SETUP_SHOW_HIDE_ITEM\t')
+            pattern = r"^\s*" + re.escape(clean_code) + r"\s*$"
+            existing = col.find_one({"paramCode": {"$regex": pattern}})
         if not existing:
             client.close()
-            raise ValueError(f"Không tìm thấy tham số '{param_code}' trong cơ sở dữ liệu MongoDB.")
+            raise ValueError(f"Không tìm thấy tham số '{clean_code}' trong cơ sở dữ liệu MongoDB.")
 
         old_val = str(existing.get("value") or "")
         old_status = existing.get("status")
         old_type = existing.get("paramType")
 
         update_fields: Dict[str, Any] = {
+            "paramCode": clean_code or str(existing.get("paramCode") or "").strip(),
             "paramType": p_type,
             "status": int(payload.status),
             "value": str(payload.value or ""),
-            "note": str(payload.note or "")
+            "note": str(payload.note or "").strip()
         }
         if payload.paramName is not None and payload.paramName.strip():
             update_fields["paramName"] = payload.paramName.strip()
+        elif existing.get("paramName") is not None:
+            update_fields["paramName"] = str(existing.get("paramName") or "").strip()
 
         col.update_one(
-            {"paramCode": param_code},
+            {"_id": existing["_id"]},
             {"$set": update_fields}
         )
         client.close()
@@ -856,10 +866,13 @@ class MongoDBService:
 
         existing = col.find_one({"paramCode": p_code})
         if not existing:
+            pattern = r"^\s*" + re.escape(p_code) + r"\s*$"
+            existing = col.find_one({"paramCode": {"$regex": pattern}})
+        if not existing:
             client.close()
             raise ValueError(f"Không tìm thấy tham số '{p_code}' trong cơ sở dữ liệu MongoDB.")
 
-        col.delete_one({"paramCode": p_code})
+        col.delete_one({"_id": existing["_id"]})
         client.close()
 
         # Write audit log to SQL Server

@@ -559,8 +559,9 @@ export const mongoService = {
     paramCode: string,
     payload: AppParamUpdateRequest
   ): Promise<{ success: boolean; message: string }> => {
+    const cleanCode = (paramCode || '').trim();
     const res = await api.put<{ success: boolean; message: string }>(
-      `/mongodb/params/${encodeURIComponent(paramCode)}`,
+      `/mongodb/params/${encodeURIComponent(cleanCode)}`,
       payload
     );
     return res.data;
@@ -581,8 +582,9 @@ export const mongoService = {
     host: string,
     port: number = 27017
   ): Promise<{ success: boolean; message: string }> => {
+    const cleanCode = (paramCode || '').trim();
     const res = await api.delete<{ success: boolean; message: string }>(
-      `/mongodb/params/${encodeURIComponent(paramCode)}`,
+      `/mongodb/params/${encodeURIComponent(cleanCode)}`,
       { params: { host, port } }
     );
     return res.data;

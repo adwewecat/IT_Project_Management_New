@@ -128,6 +128,10 @@ npm run dev
      + Modal/Popup co giãn full-width (`max-height: 94vh`, `margin: 8px`), chân trang có `flex-wrap: wrap`.
      + Tuyệt đối không hard-code `min-width > 360px` gây tràn viewport.
 
+### [2027-01-01] - Sửa Lỗi HTTP `400` Khi Lưu `APP_PARAM` Bị Dính Ký Tự Tab `\t` (`mongodb_service.py`, `mongoService.ts`)
+- **Nguyên nhân**: Trong `G_ORDER.APP_PARAM` của `[4036] Gogi Lê Văn Việt` (`10.8.81.12`), bản ghi `paramCode` là `'ROLE_SETUP_SHOW_HIDE_ITEM\t'` (dính ký tự tab cuối). Frontend gửi `PUT /mongodb/params/ROLE_SETUP_SHOW_HIDE_ITEM%09` nên bị HTTP.sys/IIS/Starlette chặn trả về HTTP `400` rỗng.
+- **Khắc phục**: `.strip()` `paramCode`/`paramName`/`note` ở `get_app_params`, khớp fallback regex `^\s*...\s*$` và tự làm sạch theo `_id` trong `update_app_param` & `delete_app_param` (`backend/app/services/mongodb_service.py`), đồng thời `.trim()` trước `encodeURIComponent` ở `frontend/src/services/mongoService.ts`. Đã pass `pytest tests/test_mongo_param_trim.py -v` (`1/1`) và build sạch `frontend/dist`.
+
 ### [2026-12-28] - Sửa Đồng Bộ `BM - Tổ 33` (SharePoint `Tổ 33 Contact Hub.xlsx`) Cho Phần CC Tại `Template Mẫu Gửi Mail Memo`
 - **Nguyên nhân**: SharePoint nội bộ trả về `403 FORBIDDEN` (yêu cầu đăng nhập Microsoft 365 nên server không tự tải ngầm được). Đồng thời `sync_bm_from_excel` / `sync_bm_from_text` cũ không nhận diện cột `Phân loại` (`BM - Tổ 33`) & `Thông tin Nhãn của tổ 33`, không tách nhiều nhãn cách nhau dấu `,`, và không ánh xạ alias (`Sumogoya -> Sumo Yakiniku`...).
 - **Khắc phục**: Bổ sung chuẩn hóa + alias brand (`_BRAND_ALIAS_TO_CANONICAL`), tách nhãn theo dấu phẩy/chấm phẩy/xuống dòng, lọc đúng `BM` theo cột `Phân loại`, hỗ trợ cả upload `.xlsx` và dán bảng Tab 10 cột từ SharePoint (`backend/app/services/memo_service.py`, `frontend/src/components/memo/MemoTemplateManager.tsx`). Đã pass `pytest tests/test_memo_bm_sync.py -v` (`4/4`) và build `frontend/dist`.
