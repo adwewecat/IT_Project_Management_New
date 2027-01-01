@@ -264,6 +264,7 @@ def delete_app_param(
     param_code: str,
     host: str = Query(..., description="IP máy chủ MongoDB"),
     port: int = Query(27017, description="Cổng kết nối MongoDB"),
+    doc_id: Optional[str] = Query(None, description="MongoDB _id để xóa chính xác dòng khi bị trùng paramCode"),
     db: Session = Depends(get_db),
     current_user: UserInfo = Depends(require_app_or_admin)
 ):
@@ -276,7 +277,8 @@ def delete_app_param(
             current_user=current_user,
             param_code=param_code,
             host=host,
-            port=port
+            port=port,
+            doc_id=doc_id
         )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))

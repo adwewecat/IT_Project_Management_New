@@ -35,6 +35,7 @@ export interface AppParamItem {
 export interface AppParamUpdateRequest {
   host: string;
   port?: number;
+  id?: string;
   paramName?: string;
   paramType: 'FUNCTION' | 'CONFIG';
   status: number;
@@ -580,12 +581,17 @@ export const mongoService = {
   deleteAppParam: async (
     paramCode: string,
     host: string,
-    port: number = 27017
+    port: number = 27017,
+    docId?: string
   ): Promise<{ success: boolean; message: string }> => {
     const cleanCode = (paramCode || '').trim();
+    const params: Record<string, any> = { host, port };
+    if (docId && docId.trim()) {
+      params.doc_id = docId.trim();
+    }
     const res = await api.delete<{ success: boolean; message: string }>(
       `/mongodb/params/${encodeURIComponent(cleanCode)}`,
-      { params: { host, port } }
+      { params }
     );
     return res.data;
   },

@@ -44,6 +44,7 @@ class AppParamItem(BaseModel):
 class AppParamUpdateRequest(BaseModel):
     host: str
     port: int = 27017
+    id: Optional[str] = None
     paramName: Optional[str] = None
     paramType: str = Field(..., description="Chỉ nhận FUNCTION hoặc CONFIG")
     status: int = Field(..., ge=0, le=1)

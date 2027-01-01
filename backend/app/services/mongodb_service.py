@@ -741,7 +741,15 @@ class MongoDBService:
         col = client["G_ORDER"]["APP_PARAM"]
 
         clean_code = (param_code or "").strip()
-        existing = col.find_one({"paramCode": param_code})
+        existing = None
+        if payload.id and str(payload.id).strip():
+            try:
+                from bson import ObjectId
+                existing = col.find_one({"_id": ObjectId(str(payload.id).strip())})
+            except Exception:
+                existing = None
+        if not existing:
+            existing = col.find_one({"paramCode": param_code})
         if not existing and clean_code:
             existing = col.find_one({"paramCode": clean_code})
         if not existing and clean_code:
@@ -855,17 +863,26 @@ class MongoDBService:
         current_user: UserInfo,
         param_code: str,
         host: str,
-        port: int = 27017
+        port: int = 27017,
+        doc_id: Optional[str] = None
     ) -> Dict[str, Any]:
         p_code = param_code.strip()
-        if not p_code:
+        if not p_code and not (doc_id and doc_id.strip()):
             raise ValueError("Mã tham số không được để trống!")
 
         client = MongoClient(host, port, serverSelectionTimeoutMS=4000)
         col = client["G_ORDER"]["APP_PARAM"]
 
-        existing = col.find_one({"paramCode": p_code})
-        if not existing:
+        existing = None
+        if doc_id and doc_id.strip():
+            try:
+                from bson import ObjectId
+                existing = col.find_one({"_id": ObjectId(doc_id.strip())})
+            except Exception:
+                existing = None
+        if not existing and p_code:
+            existing = col.find_one({"paramCode": p_code})
+        if not existing and p_code:
             pattern = r"^\s*" + re.escape(p_code) + r"\s*$"
             existing = col.find_one({"paramCode": {"$regex": pattern}})
         if not existing:

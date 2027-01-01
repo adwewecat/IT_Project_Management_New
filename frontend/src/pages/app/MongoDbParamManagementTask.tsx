@@ -458,6 +458,7 @@ export const MongoDbParamManagementTask: React.FC<MongoDbParamManagementTaskProp
         {
           host: currentHost,
           port: currentPort,
+          id: editingParam.id,
           paramName: editingParam.paramCode, // Mã tham số và tên tham số luôn giống nhau
           paramType: editFormType,
           status: editFormStatus,
@@ -513,7 +514,7 @@ export const MongoDbParamManagementTask: React.FC<MongoDbParamManagementTaskProp
     if (!deletingParam || !currentHost) return;
     setIsDeleting(true);
     try {
-      await mongoService.deleteAppParam(deletingParam.paramCode, currentHost, currentPort);
+      await mongoService.deleteAppParam(deletingParam.paramCode, currentHost, currentPort, deletingParam.id);
       showToast(`Đã xóa tham số '${deletingParam.paramCode}' khỏi MongoDB!`, 'success');
       setDeletingParam(null);
       await loadParams();

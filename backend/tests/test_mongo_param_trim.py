@@ -124,3 +124,38 @@ def test_app_param_handles_trailing_tab_on_get_update_delete():
         )
         assert del_res["success"] is True
         assert len(col.docs) == 0
+
+
+def test_app_param_deletes_exact_duplicate_by_object_id():
+    from bson import ObjectId
+
+    id_keep = ObjectId("66d82d5ccc50ea010c64b407")
+    id_del = ObjectId("6a0c09026857b02200807e0b")
+    docs = [
+        {"_id": id_keep, "paramCode": "FUNC_SHOW_PAYMENT_QR_ORDER", "paramName": "FUNC_SHOW_PAYMENT_QR_ORDER", "note": "keep"},
+        {"_id": id_del, "paramCode": "FUNC_SHOW_PAYMENT_QR_ORDER ", "paramName": "FUNC_SHOW_PAYMENT_QR_ORDER ", "note": "dup"},
+    ]
+    col = _FakeCollection(docs)
+    # Hỗ trợ tìm theo _id trong fake collection
+    orig_find_one = col.find_one
+    def find_one_with_id(query):
+        if "_id" in query:
+            return next((d for d in col.docs if d.get("_id") == query["_id"]), None)
+        return orig_find_one(query)
+    col.find_one = find_one_with_id
+
+    fake_db = _FakeDB()
+    user = SimpleNamespace(username="admin")
+    with patch("app.services.mongodb_service.MongoClient", return_value=_FakeMongoClient(col)):
+        res = MongoDBService.delete_app_param(
+            db=fake_db,
+            current_user=user,
+            param_code="FUNC_SHOW_PAYMENT_QR_ORDER",
+            host="10.8.81.12",
+            port=27017,
+            doc_id=str(id_del),
+        )
+        assert res["success"] is True
+        assert len(col.docs) == 1
+        assert col.docs[0]["_id"] == id_keep
+        assert col.docs[0]["note"] == "keep"
