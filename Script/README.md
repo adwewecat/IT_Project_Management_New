@@ -128,9 +128,9 @@ npm run dev
      + Modal/Popup co giãn full-width (`max-height: 94vh`, `margin: 8px`), chân trang có `flex-wrap: wrap`.
      + Tuyệt đối không hard-code `min-width > 360px` gây tràn viewport.
 
-### [2027-01-01] - Sửa Lỗi HTTP `400` Khi Lưu & Xóa Nhầm Dòng Trùng `APP_PARAM` Dính Tab/Khoảng Trắng
-- **Nguyên nhân**: Trong `G_ORDER.APP_PARAM` của `[4036] Gogi Lê Văn Việt` (`10.8.81.12`), `ROLE_SETUP_SHOW_HIDE_ITEM\t` dính tab cuối gây HTTP `400` (`%09`), và `FUNC_SHOW_PAYMENT_QR_ORDER` bị trùng 2 document (`'FUNC_SHOW_PAYMENT_QR_ORDER'` + `'FUNC_SHOW_PAYMENT_QR_ORDER '`). Khi xóa/sửa chỉ tìm theo `paramCode` thay vì `_id` (`ObjectId`).
-- **Khắc phục**: `.strip()` ở `get_app_params`, fallback regex `^\s*...\s*$`, tự dọn ký tự thừa khi lưu, và truyền chính xác `id` / `doc_id` (`ObjectId`) cho `PUT` & `DELETE /mongodb/params/{param_code}` (`mongodb_service.py`, `mongodb.py`, `schemas/mongodb.py`, `mongoService.ts`, `MongoDbParamManagementTask.tsx`). Đã pass `pytest tests/test_mongo_param_trim.py -v` (`2/2`) và build sạch `frontend/dist`.
+### [2027-01-01] - Sửa Lỗi "Dòng Ma" Trùng Lặp, HTTP `400` Dính Tab `\t` & Bắt Trùng Khi Thêm `APP_PARAM`
+- **Nguyên nhân**: Bản ghi dính tab/khoảng trắng (`ROLE_SETUP_SHOW_HIDE_ITEM\t`, `FUNC_SHOW_PAYMENT_QR_ORDER `) gây HTTP `400` (`%09`) và trùng key `key={p.paramCode}` khiến React kẹt dòng DOM ma khi lọc/xóa/thêm; đồng thời `create_app_param` chỉ check trùng exact case-sensitive.
+- **Khắc phục**: Đổi React `key` sang `p.id ? p.id : `${p.paramCode}_${idx}``, truyền `id`/`doc_id` (`ObjectId`) cho `PUT`/`DELETE`, `.strip()` & tự dọn ký tự thừa khi lưu, và bắt trùng không phân biệt hoa/thường + bỏ qua khoảng trắng/tab ở cả frontend lẫn backend. Đã pass `pytest tests/test_mongo_param_trim.py -v` (`3/3`) và build sạch `frontend/dist`.
 
 ### [2026-12-28] - Sửa Đồng Bộ `BM - Tổ 33` (SharePoint `Tổ 33 Contact Hub.xlsx`) Cho Phần CC Tại `Template Mẫu Gửi Mail Memo`
 - **Nguyên nhân**: SharePoint nội bộ trả về `403 FORBIDDEN` (yêu cầu đăng nhập Microsoft 365 nên server không tự tải ngầm được). Đồng thời `sync_bm_from_excel` / `sync_bm_from_text` cũ không nhận diện cột `Phân loại` (`BM - Tổ 33`) & `Thông tin Nhãn của tổ 33`, không tách nhiều nhãn cách nhau dấu `,`, và không ánh xạ alias (`Sumogoya -> Sumo Yakiniku`...).

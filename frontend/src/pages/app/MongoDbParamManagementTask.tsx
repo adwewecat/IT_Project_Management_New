@@ -484,6 +484,11 @@ export const MongoDbParamManagementTask: React.FC<MongoDbParamManagementTaskProp
       showToast('Vui lòng nhập mã tham số (Param Code)!', 'error');
       return;
     }
+    const isDuplicate = paramsList.some((x) => (x.paramCode || '').trim().toUpperCase() === code);
+    if (isDuplicate) {
+      showToast(`Mã tham số '${code}' đã tồn tại trên nhà hàng này, vui lòng không thêm trùng!`, 'error');
+      return;
+    }
     setIsSavingCreate(true);
     try {
       await mongoService.createAppParam({
@@ -1519,7 +1524,7 @@ export const MongoDbParamManagementTask: React.FC<MongoDbParamManagementTaskProp
                   </td>
                 </tr>
               ) : (
-                filteredParams.map((p) => {
+                filteredParams.map((p, idx) => {
                   const isEssential = getParamPriority(p.paramCode) === 1;
                   const categoryName = getParamCategory(p.paramCode);
                   const isToggling = togglingCode === p.paramCode;
@@ -1527,7 +1532,7 @@ export const MongoDbParamManagementTask: React.FC<MongoDbParamManagementTaskProp
 
                   return (
                     <tr
-                      key={p.paramCode}
+                      key={p.id ? p.id : `${p.paramCode}_${idx}`}
                       style={{
                         borderBottom: '1px solid #E2E8F0',
                         backgroundColor: '#FFFFFF',

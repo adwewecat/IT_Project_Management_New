@@ -30,7 +30,8 @@ class _FakeCollection:
             if "paramCode" in query:
                 cond = query["paramCode"]
                 if isinstance(cond, dict) and "$regex" in cond:
-                    if re.search(cond["$regex"], str(d.get("paramCode") or "")):
+                    flags = re.IGNORECASE if "i" in str(cond.get("$options") or "") else 0
+                    if re.search(cond["$regex"], str(d.get("paramCode") or ""), flags=flags):
                         return d
                 elif d.get("paramCode") == cond:
                     return d
@@ -159,3 +160,29 @@ def test_app_param_deletes_exact_duplicate_by_object_id():
         assert len(col.docs) == 1
         assert col.docs[0]["_id"] == id_keep
         assert col.docs[0]["note"] == "keep"
+
+
+def test_create_app_param_blocks_case_and_whitespace_duplicates():
+    import pytest
+    from app.schemas.mongodb import AppParamCreateRequest
+
+    col = _FakeCollection([
+        {"_id": "1", "paramCode": "func_show_payment_qr_order\t", "paramName": "func_show_payment_qr_order\t"},
+    ])
+    fake_db = _FakeDB()
+    user = SimpleNamespace(username="admin")
+    with patch("app.services.mongodb_service.MongoClient", return_value=_FakeMongoClient(col)):
+        with pytest.raises(ValueError, match="đã tồn tại"):
+            MongoDBService.create_app_param(
+                db=fake_db,
+                current_user=user,
+                payload=AppParamCreateRequest(
+                    host="10.8.81.12",
+                    port=27017,
+                    paramCode="FUNC_SHOW_PAYMENT_QR_ORDER",
+                    paramType="FUNCTION",
+                    status=1,
+                    value="1",
+                    note="",
+                ),
+            )

@@ -819,10 +819,13 @@ class MongoDBService:
         client = MongoClient(payload.host, payload.port, serverSelectionTimeoutMS=4000)
         col = client["G_ORDER"]["APP_PARAM"]
 
-        existing = col.find_one({"paramCode": p_code})
+        # Bắt trùng không phân biệt hoa/thường và bỏ qua khoảng trắng/tab thừa đầu/cuối
+        dup_pattern = r"^\s*" + re.escape(p_code) + r"\s*$"
+        existing = col.find_one({"paramCode": {"$regex": dup_pattern, "$options": "i"}})
         if existing:
+            existing_code = str(existing.get("paramCode") or "").strip()
             client.close()
-            raise ValueError(f"Mã tham số '{p_code}' đã tồn tại trên MongoDB nhà hàng.")
+            raise ValueError(f"Mã tham số '{p_code}' đã tồn tại trên MongoDB nhà hàng (bản ghi hiện có: '{existing_code}').")
 
         p_name = payload.paramName.strip() if payload.paramName and payload.paramName.strip() else p_code
         new_doc = {
@@ -831,7 +834,7 @@ class MongoDBService:
             "paramType": p_type,
             "status": int(payload.status),
             "value": str(payload.value or ""),
-            "note": str(payload.note or ""),
+            "note": str(payload.note or "").strip(),
             "checkTimeRange": 0
         }
         res = col.insert_one(new_doc)
